@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { periodicApi } from '../api/periodic'
 import { createCrudApi } from '../api/crud'
 import PrioritySelect from '../components/PrioritySelect.vue'
@@ -8,10 +8,30 @@ const priorityApi = createCrudApi('/prioritys')
 const tagApi = createCrudApi('/tags')
 
 const rules = ref([])
+const total = ref(0)
 const priorities = ref([])
 const tags = ref([])
 const loading = ref(false)
 const message = ref('')
+
+// 查询条件：关键字停止输入 300ms 后生效
+const keyword = ref('')
+const keywordEffective = ref('')
+let keywordTimer = null
+watch(keyword, (value) => {
+  if (keywordTimer) clearTimeout(keywordTimer)
+  keywordTimer = setTimeout(() => {
+    keywordEffective.value = (value || '').trim()
+  }, 300)
+})
+const filters = reactive({ enableStatus: '' })
+
+// 分页
+const pageSizeOptions = [10, 20, 50]
+const pageSize = ref(10)
+const page = ref(1)
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+const hasFilter = computed(() => !!keywordEffective.value || filters.enableStatus !== '')
 
 const showForm = ref(false)
 const editingId = ref('')
@@ -151,18 +171,38 @@ function showMessage(text) {
 async function load() {
   loading.value = true
   try {
-    try {
-      await periodicApi.generate()
-    } catch (e) {
-      // 生成失败不阻塞列表展示，由列表标记失败并允许重试
+    const result = await periodicApi.page({
+      keyword: keywordEffective.value,
+      enableStatus: filters.enableStatus,
+      page: page.value,
+      size: pageSize.value,
+    })
+    rules.value = result.records || []
+    total.value = result.total || 0
+    // 数据量减少时修正页码，回退后由 page 监听重新加载
+    if (page.value > totalPages.value) {
+      page.value = totalPages.value
     }
-    rules.value = await periodicApi.list()
   } catch (e) {
     showMessage(`加载失败：${e.message}`)
   } finally {
     loading.value = false
   }
 }
+
+function resetFilters() {
+  keyword.value = ''
+  keywordEffective.value = ''
+  filters.enableStatus = ''
+  page.value = 1
+}
+
+// 查询条件或每页条数变化时回到第一页，页码变化由 page 监听触发加载
+watch([keywordEffective, pageSize, () => filters.enableStatus], () => {
+  if (page.value === 1) load()
+  else page.value = 1
+})
+watch(page, () => load())
 
 function openCreate() {
   editingId.value = ''
@@ -313,11 +353,18 @@ onMounted(async () => {
   } catch (e) {
     showMessage(`基础数据加载失败：${e.message}`)
   }
+  try {
+    // 进入周期任务页时检查并生成当天到期的任务，失败不阻塞列表展示
+    await periodicApi.generate()
+  } catch (e) {
+    // 生成失败由列表标记失败并允许重试
+  }
   await load()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  if (keywordTimer) clearTimeout(keywordTimer)
 })
 </script>
 
@@ -328,6 +375,26 @@ onBeforeUnmount(() => {
       <span v-if="message" class="page-message">{{ message }}</span>
       <button type="button" class="btn-new" @click="openCreate">+ 新建周期任务</button>
     </header>
+
+    <div class="filter-bar">
+      <div class="filter-item">
+        <span class="filter-label">关键字</span>
+        <input v-model="keyword" class="filter-input" type="text" placeholder="搜索规则标题或内容" />
+      </div>
+      <div class="filter-item">
+        <span class="filter-label">启用状态</span>
+        <select v-model="filters.enableStatus" class="filter-input">
+          <option value="">全部状态</option>
+          <option value="1">启用中</option>
+          <option value="0">已停用</option>
+        </select>
+      </div>
+      <div class="filter-actions">
+        <button type="button" class="filter-btn" @click="resetFilters">重置</button>
+        <button type="button" class="filter-btn primary" @click="load">刷新</button>
+      </div>
+      <span class="filter-tip">共 {{ total }} 条</span>
+    </div>
 
     <div class="table-wrap">
       <table class="rule-table">
@@ -378,8 +445,25 @@ onBeforeUnmount(() => {
           </tr>
         </tbody>
       </table>
-      <p v-if="!loading && !rules.length" class="empty">暂无周期任务，点击右上角新建</p>
-      <p v-else-if="loading" class="empty">加载中…</p>
+      <p v-if="loading" class="empty">加载中…</p>
+      <p v-else-if="!rules.length" class="empty">
+        {{ hasFilter ? '暂无符合条件周期任务' : '暂无周期任务，点击右上角新建' }}
+      </p>
+    </div>
+
+    <div v-if="!loading && total > 0" class="pagination">
+      <div class="page-size">
+        <span>每页</span>
+        <select v-model.number="pageSize" class="page-size-select">
+          <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }}</option>
+        </select>
+        <span>条</span>
+      </div>
+      <div class="page-nav">
+        <button type="button" class="filter-btn" :disabled="page <= 1" @click="page--">上一页</button>
+        <span class="page-info">{{ page }} / {{ totalPages }}</span>
+        <button type="button" class="filter-btn" :disabled="page >= totalPages" @click="page++">下一页</button>
+      </div>
     </div>
 
     <Teleport to="body">
@@ -524,6 +608,129 @@ onBeforeUnmount(() => {
 .page-message {
   font-size: 13px;
   color: #3b82f6;
+}
+
+.filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding: 12px 16px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.filter-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-label {
+  font-size: 13px;
+  color: #4b5563;
+  white-space: nowrap;
+}
+
+.filter-input {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: #111827;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.filter-input:focus {
+  border-color: #3b82f6;
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.filter-btn {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 13px;
+  color: #374151;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.filter-btn:hover:not(:disabled) {
+  background: #f9fafb;
+  border-color: #9ca3af;
+}
+
+.filter-btn.primary {
+  color: #ffffff;
+  background: #3b82f6;
+  border-color: #3b82f6;
+}
+
+.filter-btn.primary:hover:not(:disabled) {
+  background: #2563eb;
+  border-color: #2563eb;
+}
+
+.filter-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.filter-tip {
+  margin-left: auto;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.page-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.page-size-select {
+  height: 30px;
+  padding: 0 6px;
+  font-size: 13px;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  outline: none;
+  background: #ffffff;
+  box-sizing: border-box;
+}
+
+.page-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.page-info {
+  font-size: 13px;
+  color: #6b7280;
 }
 
 .btn-new {

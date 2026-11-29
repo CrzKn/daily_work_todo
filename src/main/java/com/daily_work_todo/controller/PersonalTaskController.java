@@ -1,22 +1,19 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.dto.PageResult;
+import com.daily_work_todo.dto.PersonalTaskQuery;
 import com.daily_work_todo.dto.RestoreTaskRequest;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
-import com.daily_work_todo.entity.Prioritys;
 import com.daily_work_todo.service.PersonalTaskService;
-import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.util.Comparator;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -41,9 +38,6 @@ public class PersonalTaskController {
 
     @Autowired
     private PtStatusService ptStatusService;
-
-    @Autowired
-    private PrioritysService prioritysService;
 
     /**
      * 新增个人任务
@@ -189,45 +183,25 @@ public class PersonalTaskController {
     }
 
     /**
-     * 查询全部个人任务：先按优先级排序升序，再按创建时间降序，再按更新时间降序
+     * 分页查询看板任务：排除已归档，支持关键字、优先级、标签、状态与未分类筛选。
+     * 排序为优先级排序值升序 → 创建时间降序 → 更新时间降序，均由数据库完成。
      */
-    @GetMapping("/list")
-    public List<PersonalTask> list() {
+    @GetMapping("/page")
+    public PageResult<PersonalTask> page(PersonalTaskQuery query) {
         // 往日已完成的任务先自动归档，看板不再展示
         autoArchiveCompletedTasks();
-        // 优先级字典：priorityId -> priorityOrder（数值越小越靠前）
-        Map<String, Integer> priorityOrderMap = new HashMap<>();
-        for (Prioritys p : prioritysService.list()) {
-            priorityOrderMap.put(p.getPriorityId(), p.getPriorityOrder() == null ? Integer.MAX_VALUE : p.getPriorityOrder());
-        }
-        return personalTaskService.list().stream()
-                .sorted(Comparator
-                        // 1. 优先级排序升序；未设置优先级的放到最后
-                        .comparingInt((PersonalTask t) -> priorityOrderMap.getOrDefault(t.getPriorityId(), Integer.MAX_VALUE))
-                        // 2. 创建时间降序（先创建的排后面）
-                        .thenComparing(PersonalTask::getCreatedTme, Comparator.nullsLast(Comparator.reverseOrder()))
-                        // 3. 更新时间降序（最近更新的排前面）
-                        .thenComparing(PersonalTask::getUpdatedTime, Comparator.nullsLast(Comparator.reverseOrder())))
-                .collect(Collectors.toList());
+        return personalTaskService.pageBoardTasks(query);
     }
 
     /**
-     * 查询历史任务：仅状态为「已归档」的全部任务。
+     * 分页查询历史任务：仅状态为「已归档」的任务。
+     * 支持关键字、优先级、标签、归档时间筛选；筛选与排序均由数据库完成。
      * 排序：归档时间降序（空值排最后）→ 创建时间降序 → 更新时间降序。
-     * 筛选、统计在前端完成，本期不分页。
      */
     @GetMapping("/history")
-    public List<PersonalTask> history() {
+    public PageResult<PersonalTask> history(PersonalTaskQuery query) {
         // 往日已完成的任务先自动归档
         autoArchiveCompletedTasks();
-        return personalTaskService.lambdaQuery()
-                .eq(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
-                .list()
-                .stream()
-                .sorted(Comparator
-                        .comparing(PersonalTask::getArchivedTime, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(PersonalTask::getCreatedTme, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(PersonalTask::getUpdatedTime, Comparator.nullsLast(Comparator.reverseOrder())))
-                .collect(Collectors.toList());
+        return personalTaskService.pageHistoryTasks(query);
     }
 }

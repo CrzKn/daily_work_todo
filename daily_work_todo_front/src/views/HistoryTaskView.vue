@@ -5,12 +5,12 @@ import { historyApi } from '../api/history'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 
-const taskApi = createCrudApi('/personalTask')
 const statusApi = createCrudApi('/ptStatus')
 const priorityApi = createCrudApi('/prioritys')
 const tagApi = createCrudApi('/tags')
 
 const historyTasks = ref([])
+const total = ref(0)
 const statuses = ref([])
 const priorities = ref([])
 const tags = ref([])
@@ -34,14 +34,6 @@ const filters = reactive({
   archivedStart: '',
   archivedEnd: '',
 })
-
-// 标签筛选为逗号分隔的标签id字符串，命中任一已选标签即显示
-const filterTagIds = computed(() =>
-  (filters.tagId || '')
-    .split(',')
-    .map((id) => id.trim())
-    .filter(Boolean),
-)
 
 const statusNameMap = computed(() => {
   const map = {}
@@ -111,21 +103,41 @@ function showMessage(text) {
 async function loadData() {
   loading.value = true
   try {
-    const [taskList, statusList, priorityList, tagList] = await Promise.all([
-      historyApi.list(),
-      statusApi.list(),
-      priorityApi.list(),
-      tagApi.list(),
-    ])
-    historyTasks.value = taskList || []
-    statuses.value = [...(statusList || [])].sort((a, b) => (a.ptStatusOrder ?? 0) - (b.ptStatusOrder ?? 0))
-    priorities.value = priorityList || []
-    tags.value = tagList || []
+    const result = await historyApi.list({
+      keyword: keywordEffective.value,
+      priorityId: filters.priorityId,
+      tagId: filters.tagId,
+      archivedStart: filters.archivedStart,
+      archivedEnd: filters.archivedEnd,
+      page: currentPage.value,
+      size: pageSize.value,
+    })
+    historyTasks.value = result.records || []
+    total.value = result.total || 0
     selectedIds.value = []
+    // 数据量减少时修正页码，回退后由 currentPage 监听重新加载
+    if (currentPage.value > totalPages.value) {
+      currentPage.value = totalPages.value
+    }
   } catch (e) {
     showMessage(`加载失败：${e.message}`)
   } finally {
     loading.value = false
+  }
+}
+
+async function loadDictionaries() {
+  try {
+    const [statusList, priorityList, tagList] = await Promise.all([
+      statusApi.list(),
+      priorityApi.list(),
+      tagApi.list(),
+    ])
+    statuses.value = [...(statusList || [])].sort((a, b) => (a.ptStatusOrder ?? 0) - (b.ptStatusOrder ?? 0))
+    priorities.value = priorityList || []
+    tags.value = tagList || []
+  } catch (e) {
+    showMessage(`加载失败：${e.message}`)
   }
 }
 
@@ -136,84 +148,46 @@ function resetFilters() {
   filters.tagId = ''
   filters.archivedStart = ''
   filters.archivedEnd = ''
+  currentPage.value = 1
 }
 
-const filteredTasks = computed(() => {
-  const kw = keywordEffective.value
-  return historyTasks.value.filter((t) => {
-    if (kw) {
-      const title = (t.title || '').toLowerCase()
-      const content = (t.content || '').toLowerCase()
-      if (!title.includes(kw) && !content.includes(kw)) return false
-    }
-    if (filters.priorityId && String(t.priorityId) !== String(filters.priorityId)) return false
-    if (filterTagIds.value.length) {
-      const ids = tagIdsOf(t)
-      if (!filterTagIds.value.some((id) => ids.includes(id))) return false
-    }
-    if (filters.archivedStart || filters.archivedEnd) {
-      const refTime = t.archivedTime || t.updatedTime
-      const d = refTime ? new Date(refTime) : null
-      if (!d || isNaN(d.getTime())) return false
-      if (filters.archivedStart) {
-        const start = new Date(`${filters.archivedStart}T00:00:00`)
-        if (d < start) return false
-      }
-      if (filters.archivedEnd) {
-        const end = new Date(`${filters.archivedEnd}T23:59:59`)
-        if (d > end) return false
-      }
-    }
-    return true
-  })
-})
-
-// 排序：归档时间降序（空值最后）→ 创建时间降序 → 更新时间降序
-const sortedTasks = computed(() => {
-  return [...filteredTasks.value].sort((a, b) => {
-    const ta = a.archivedTime ? new Date(a.archivedTime) : null
-    const tb = b.archivedTime ? new Date(b.archivedTime) : null
-    if (ta && tb) {
-      const diff = tb - ta
-      if (diff !== 0) return diff
-    } else if (ta) {
-      return -1
-    } else if (tb) {
-      return 1
-    }
-    const ca = a.createdTme ? new Date(a.createdTme).getTime() : 0
-    const cb = b.createdTme ? new Date(b.createdTme).getTime() : 0
-    if (cb - ca !== 0) return cb - ca
-    const ua = a.updatedTime ? new Date(a.updatedTime).getTime() : 0
-    const ub = b.updatedTime ? new Date(b.updatedTime).getTime() : 0
-    return ub - ua
-  })
-})
+const hasFilter = computed(
+  () =>
+    !!keywordEffective.value ||
+    !!filters.priorityId ||
+    !!filters.tagId ||
+    !!filters.archivedStart ||
+    !!filters.archivedEnd,
+)
 
 // 分页
 const pageSizeOptions = [10, 20, 50]
 const pageSize = ref(10)
 const currentPage = ref(1)
 
-const totalPages = computed(() => Math.max(1, Math.ceil(sortedTasks.value.length / pageSize.value)))
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 
-const pagedTasks = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return sortedTasks.value.slice(start, start + pageSize.value)
-})
-
-// 筛选条件或每页条数变化时回到第一页
-watch([keywordEffective, pageSize], () => { currentPage.value = 1 })
-watch(filters, () => { currentPage.value = 1 })
-// 数据量减少时修正页码
-watch(totalPages, (tp) => {
-  if (currentPage.value > tp) currentPage.value = tp
-})
+// 筛选条件或每页条数变化时回到第一页，页码变化由 currentPage 监听触发加载
+watch(
+  [
+    keywordEffective,
+    pageSize,
+    () => filters.priorityId,
+    () => filters.tagId,
+    () => filters.archivedStart,
+    () => filters.archivedEnd,
+  ],
+  () => {
+    if (currentPage.value === 1) loadData()
+    else currentPage.value = 1
+  },
+)
+watch(currentPage, () => loadData())
 
 // 批量恢复：选择范围限定在当前页，筛选或翻页后自动清空
 const selectedIds = ref([])
 const selectedSet = computed(() => new Set(selectedIds.value))
-const pageIds = computed(() => pagedTasks.value.map((t) => t.ptId))
+const pageIds = computed(() => historyTasks.value.map((t) => t.ptId))
 const allPageSelected = computed(
   () => pageIds.value.length > 0 && pageIds.value.every((id) => selectedSet.value.has(id)),
 )
@@ -290,6 +264,7 @@ async function confirmRestore() {
 // 选择依赖当前页与筛选结果，变化后清空，避免恢复不可见的任务
 watch([keywordEffective, pageSize, currentPage, filters], clearSelection)
 
+
 function formatDateTime(value) {
   if (!value) return '-'
   const d = new Date(value)
@@ -329,9 +304,10 @@ function onKeydown(e) {
   else if (selectedTask.value) closeDetail()
 }
 
-onMounted(() => {
-  loadData()
+onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  await loadDictionaries()
+  await loadData()
 })
 onBeforeUnmount(() => {
   if (kwTimer) clearTimeout(kwTimer)
@@ -349,7 +325,7 @@ onBeforeUnmount(() => {
         <button type="button" class="link-btn" @click="openRestore(selectedTasks)">批量恢复</button>
         <button type="button" class="link-btn muted" @click="clearSelection">清空选择</button>
       </span>
-      <span class="result-count" v-if="!loading">共 {{ sortedTasks.length }} 条</span>
+      <span class="result-count" v-if="!loading">共 {{ total }} 条</span>
     </header>
 
     <section class="panel filter-panel">
@@ -401,9 +377,8 @@ onBeforeUnmount(() => {
     <section class="panel">
       <div v-if="loading" class="empty">加载中…</div>
       <div v-else-if="!historyTasks.length" class="empty">
-        暂无历史任务，任务流转到历史状态后会出现在这里
+        {{ hasFilter ? '暂无符合条件的历史任务' : '暂无历史任务，任务流转到历史状态后会出现在这里' }}
       </div>
-      <div v-else-if="!sortedTasks.length" class="empty">暂无符合条件的历史任务</div>
       <div v-else class="table-wrap">
         <table class="table">
           <thead>
@@ -430,7 +405,7 @@ onBeforeUnmount(() => {
           </thead>
           <tbody>
             <tr
-              v-for="task in pagedTasks"
+              v-for="task in historyTasks"
               :key="task.ptId"
               class="task-row"
               @click="openDetail(task)"
@@ -470,7 +445,7 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <div v-if="!loading && sortedTasks.length" class="pagination">
+      <div v-if="!loading && total > 0" class="pagination">
         <div class="page-size">
           <span>每页</span>
           <select v-model.number="pageSize" class="page-size-select">

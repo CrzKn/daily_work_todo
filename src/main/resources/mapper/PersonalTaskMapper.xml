@@ -12,14 +12,101 @@
         <result property="priorityId" column="priority_id" jdbcType="VARCHAR"/>
         <result property="ptStatusId" column="pt_status_id" jdbcType="VARCHAR"/>
         <result property="title" column="title" jdbcType="VARCHAR"/>
+        <result property="deadlineTime" column="deadline_time" jdbcType="TIMESTAMP"/>
+        <result property="archivedTime" column="archived_time" jdbcType="TIMESTAMP"/>
     </resultMap>
 
     <!-- 通用查询结果列 -->
     <sql id="Base_Column_List">
-        pt_id, content, tag_id, created_tme, updated_time, priority_id, pt_status_id
+        pt_id, title, content, tag_id, created_tme, updated_time, priority_id, pt_status_id, deadline_time, archived_time
     </sql>
 
-    <!-- 新增、按主键删除/更新/查询、查询全部均使用 MyBatis-Plus BaseMapper 内置实现， -->
-    <!-- 此处不再定义 insert、deleteById、updateById、selectById、selectAll，以免覆盖内置方法导致参数名冲突（et） -->
+    <!-- 关键字 / 优先级 / 标签筛选，看板与已归档列表共用 -->
+    <sql id="Task_Filters">
+        <if test="q.keyword != null">
+            AND (t.title LIKE CONCAT('%', #{q.keyword}, '%') OR t.content LIKE CONCAT('%', #{q.keyword}, '%'))
+        </if>
+        <if test="q.priorityId != null and q.priorityId != ''">
+            AND t.priority_id = #{q.priorityId}
+        </if>
+        <if test="q.tagIds != null and q.tagIds.size() > 0">
+            AND (
+            <foreach collection="q.tagIds" item="tagId" separator=" OR ">
+                FIND_IN_SET(#{tagId}, t.tag_id) &gt; 0
+            </foreach>
+            )
+        </if>
+    </sql>
+
+    <!-- 看板范围：排除已归档，支持按状态与未分类筛选 -->
+    <sql id="Board_Conditions">
+        <where>
+            AND (t.pt_status_id IS NULL OR t.pt_status_id &lt;&gt; 'status_archived')
+            <if test="q.ptStatusId != null and q.ptStatusId != ''">
+                AND t.pt_status_id = #{q.ptStatusId}
+            </if>
+            <if test="q.uncategorized != null and q.uncategorized">
+                AND (t.pt_status_id IS NULL OR t.pt_status_id NOT IN (
+                    SELECT s.pt_status_id FROM pt_status s WHERE s.delete_status = 0
+                ))
+            </if>
+            <include refid="Task_Filters"/>
+        </where>
+    </sql>
+
+    <!-- 已归档范围：仅已归档状态，支持归档时间闭区间筛选 -->
+    <sql id="History_Conditions">
+        <where>
+            AND t.pt_status_id = 'status_archived'
+            <include refid="Task_Filters"/>
+            <if test="q.archivedStart != null">
+                AND COALESCE(t.archived_time, t.updated_time) &gt;= #{q.archivedStart}
+            </if>
+            <if test="q.archivedEnd != null">
+                AND COALESCE(t.archived_time, t.updated_time) &lt; DATE_ADD(#{q.archivedEnd}, INTERVAL 1 DAY)
+            </if>
+        </where>
+    </sql>
+
+    <select id="countBoardTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        <include refid="Board_Conditions"/>
+    </select>
+
+    <select id="selectBoardTasks" resultMap="BaseResultMap">
+        SELECT t.pt_id, t.title, t.content, t.tag_id, t.created_tme, t.updated_time,
+               t.priority_id, t.pt_status_id, t.deadline_time, t.archived_time
+        FROM personal_task t
+        LEFT JOIN prioritys p ON p.priority_id = t.priority_id
+        <include refid="Board_Conditions"/>
+        ORDER BY COALESCE(p.priority_order, 2147483647) ASC,
+                 t.created_tme DESC,
+                 t.updated_time DESC,
+                 t.pt_id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countHistoryTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        <include refid="History_Conditions"/>
+    </select>
+
+    <select id="selectHistoryTasks" resultMap="BaseResultMap">
+        SELECT t.pt_id, t.title, t.content, t.tag_id, t.created_tme, t.updated_time,
+               t.priority_id, t.pt_status_id, t.deadline_time, t.archived_time
+        FROM personal_task t
+        <include refid="History_Conditions"/>
+        ORDER BY (t.archived_time IS NULL) ASC,
+                 t.archived_time DESC,
+                 t.created_tme DESC,
+                 t.updated_time DESC,
+                 t.pt_id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <!-- 新增、按主键删除/更新/查询均使用 MyBatis-Plus BaseMapper 内置实现， -->
+    <!-- 此处不再定义 insert、deleteById、updateById、selectById，以免覆盖内置方法导致参数名冲突（et） -->
 
 </mapper>

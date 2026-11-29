@@ -1,6 +1,8 @@
 package com.daily_work_todo.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.daily_work_todo.dto.PageResult;
+import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
@@ -39,6 +41,19 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
 
     @Autowired
     private PtStatusService ptStatusService;
+
+    @Override
+    public PageResult<PeriodicTask> pageRules(PeriodicTaskQuery query) {
+        query.normalize();
+        long total = baseMapper.countRules(query);
+        long page = query.normalizedPage();
+        long size = query.normalizedSize();
+        List<PeriodicTask> records = total == 0
+                ? List.of()
+                : baseMapper.selectRules(query, query.offset(), size);
+        records.forEach(this::fillPlanInfo);
+        return PageResult.of(total, records, page, size);
+    }
 
     /**
      * 补生成所有启用规则从「上次生成日期+1期」到今天的到期任务。

@@ -1,12 +1,13 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.dto.PageResult;
+import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
 import com.daily_work_todo.service.PeriodicTaskService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
-import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -107,16 +108,11 @@ public class PeriodicTaskController {
     }
 
     /**
-     * 查询全部未删除的周期任务规则，按创建时间降序
+     * 分页查询未删除的周期任务规则，支持关键字与启用状态筛选，按创建时间降序
      */
-    @GetMapping("/list")
-    public List<PeriodicTask> list() {
-        List<PeriodicTask> rules = periodicTaskService.lambdaQuery()
-                .eq(PeriodicTask::getDeleteStatus, 0)
-                .orderByDesc(PeriodicTask::getCreatedTime)
-                .list();
-        rules.forEach(periodicTaskService::fillPlanInfo);
-        return rules;
+    @GetMapping("/page")
+    public PageResult<PeriodicTask> page(PeriodicTaskQuery query) {
+        return periodicTaskService.pageRules(query);
     }
 
     /**

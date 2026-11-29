@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createCrudApi } from '../api/crud'
 import { periodicApi } from '../api/periodic'
 import PrioritySelect from '../components/PrioritySelect.vue'
@@ -14,7 +14,10 @@ const tagApi = createCrudApi('/tags')
 const statuses = ref([])
 const priorities = ref([])
 const tags = ref([])
-const tasks = ref([])
+// 每个状态列的服务端分页数据：key -> { records, total, page, loading }
+const columnState = reactive({})
+// 无筛选时看板任务总数，用于展示「已筛选 X / Y」
+const boardTotal = ref(0)
 const draggedId = ref('')
 const dragOverId = ref('')
 const columnsRef = ref(null)
@@ -39,6 +42,11 @@ watch(keyword, (value) => {
   }, 300)
 })
 
+// 列内每页条数，滚动加载更多时按页追加
+const COLUMN_PAGE_SIZE = 20
+// 状态不在当前状态列表中的任务归入「未分类」列
+const UNCATEGORIZED_KEY = '__uncategorized__'
+
 const COLUMN_COLORS = [
   '#9ca3af',
   '#3b82f6',
@@ -54,20 +62,37 @@ const COLUMN_COLORS = [
 const ARCHIVED_STATUS_ID = 'status_archived'
 
 const columns = computed(() => {
-  const knownIds = new Set(statuses.value.map((status) => status.ptStatusId))
   const visibleStatuses = statuses.value.filter((status) => status.ptStatusId !== ARCHIVED_STATUS_ID)
-  const result = visibleStatuses.map((status, index) => ({
-    id: status.ptStatusId,
-    name: status.ptStatusName,
-    color: COLUMN_COLORS[index % COLUMN_COLORS.length],
-    tasks: filteredTasks.value.filter((task) => task.ptStatusId === status.ptStatusId),
-  }))
-  const uncategorized = filteredTasks.value.filter((task) => !knownIds.has(task.ptStatusId))
-  if (uncategorized.length) {
-    result.push({ id: '', name: '未分类', color: '#d1d5db', tasks: uncategorized })
+  const result = visibleStatuses.map((status, index) => {
+    const state = columnState[status.ptStatusId] || {}
+    return {
+      key: status.ptStatusId,
+      id: status.ptStatusId,
+      name: status.ptStatusName,
+      color: COLUMN_COLORS[index % COLUMN_COLORS.length],
+      tasks: state.records || [],
+      total: state.total || 0,
+      loading: !!state.loading,
+    }
+  })
+  const uncategorized = columnState[UNCATEGORIZED_KEY]
+  if (uncategorized && uncategorized.total > 0) {
+    result.push({
+      key: UNCATEGORIZED_KEY,
+      // 未分类列不作为拖拽目标
+      id: '',
+      name: '未分类',
+      color: '#d1d5db',
+      tasks: uncategorized.records || [],
+      total: uncategorized.total,
+      loading: !!uncategorized.loading,
+    })
   }
   return result
 })
+
+// 当前筛选结果总数：各列 total 之和
+const filteredTotal = computed(() => columns.value.reduce((sum, column) => sum + column.total, 0))
 
 const priorityNameMap = computed(() => {
   const map = {}
@@ -102,26 +127,6 @@ const filterTagIds = computed(() =>
 
 const hasFilter = computed(
   () => !!keywordEffective.value || !!filterPriorityId.value || filterTagIds.value.length > 0,
-)
-
-// 筛选：关键字匹配标题或内容；优先级需完全匹配；标签只要命中任意一个已选标签即保留
-const filteredTasks = computed(() =>
-  tasks.value.filter((task) => {
-    if (keywordEffective.value) {
-      const kw = keywordEffective.value
-      const title = (task.title || '').toLowerCase()
-      const content = (task.content || '').toLowerCase()
-      if (!title.includes(kw) && !content.includes(kw)) return false
-    }
-    if (filterPriorityId.value && String(task.priorityId) !== String(filterPriorityId.value)) {
-      return false
-    }
-    if (filterTagIds.value.length) {
-      const ids = tagIdsOf(task)
-      if (!filterTagIds.value.some((id) => ids.includes(id))) return false
-    }
-    return true
-  }),
 )
 
 // 与优先级管理页圆点保持一致：排序值越小越红，越大越绿
@@ -187,9 +192,8 @@ async function loadData() {
     } catch (e) {
       // 生成失败不影响看板展示
     }
-    const [statusList, taskList, priorityList, tagList] = await Promise.all([
+    const [statusList, priorityList, tagList] = await Promise.all([
       statusApi.list(),
-      taskApi.list(),
       priorityApi.list(),
       tagApi.list(),
     ])
@@ -198,11 +202,74 @@ async function loadData() {
     )
     priorities.value = priorityList
     tags.value = tagList
-    tasks.value = taskList
+    await reloadColumns()
   } catch (e) {
     showMessage(`加载失败：${e.message}`)
   }
 }
+
+/**
+ * 按当前筛选条件重新加载所有列的第一页
+ */
+async function reloadColumns() {
+  const keys = statuses.value
+    .filter((status) => status.ptStatusId !== ARCHIVED_STATUS_ID)
+    .map((status) => status.ptStatusId)
+  keys.push(UNCATEGORIZED_KEY)
+  keys.forEach((key) => {
+    if (columnState[key]) {
+      columnState[key].records = []
+      columnState[key].page = 0
+      columnState[key].total = 0
+    }
+  })
+  await Promise.all(keys.map((key) => loadColumn(key, 1, false)))
+  if (!hasFilter.value) boardTotal.value = filteredTotal.value
+}
+
+/**
+ * 加载单列的一页任务；append 为 true 时追加到已有列表
+ */
+async function loadColumn(key, page, append) {
+  // 先确保列状态存在，再从响应式对象中读取代理，直接写局部变量会绕过响应式追踪
+  if (!columnState[key]) {
+    columnState[key] = { records: [], total: 0, page: 0, loading: false }
+  }
+  const state = columnState[key]
+  state.loading = true
+  try {
+    const params = {
+      keyword: keywordEffective.value,
+      priorityId: filterPriorityId.value,
+      tagId: filterTagId.value,
+      page,
+      size: COLUMN_PAGE_SIZE,
+    }
+    if (key === UNCATEGORIZED_KEY) params.uncategorized = true
+    else params.ptStatusId = key
+    const result = await taskApi.page(params)
+    const records = result.records || []
+    state.records = append ? [...state.records, ...records] : records
+    state.total = result.total || 0
+    state.page = page
+  } catch (e) {
+    showMessage(`加载失败：${e.message}`)
+  } finally {
+    state.loading = false
+  }
+}
+
+function loadMore(column) {
+  const state = columnState[column.key]
+  if (!state || state.loading) return
+  loadColumn(column.key, (state.page || 0) + 1, true)
+}
+
+// 筛选条件变化后重新拉取各列第一页
+watch([keywordEffective, filterPriorityId, filterTagId], () => {
+  if (!statuses.value.length) return
+  reloadColumns()
+})
 
 async function openDetail(task) {
   selectedTaskId.value = task.ptId
@@ -295,9 +362,9 @@ async function confirmDelete() {
   try {
     const ok = await taskApi.remove(task.ptId)
     if (!ok) throw new Error('后端返回失败')
-    tasks.value = tasks.value.filter((t) => t.ptId !== task.ptId)
     showMessage(`【${task.title || '未命名任务'}】已删除`)
     closeDetail()
+    await reloadColumns()
   } catch (e) {
     showMessage(`删除失败：${e.message}`)
   }
@@ -414,11 +481,12 @@ async function onDrop(column) {
   stopDragScroll()
   if (!taskId || !column.id) return
 
-  const task = tasks.value.find((item) => item.ptId === taskId)
+  const sourceKey = Object.keys(columnState).find((key) =>
+    (columnState[key].records || []).some((item) => item.ptId === taskId),
+  )
+  const task = sourceKey ? columnState[sourceKey].records.find((item) => item.ptId === taskId) : null
   if (!task || task.ptStatusId === column.id) return
 
-  const previousStatusId = task.ptStatusId
-  task.ptStatusId = column.id
   try {
     const ok = await taskApi.update({ ptId: taskId, ptStatusId: column.id })
     if (!ok) throw new Error('后端返回失败')
@@ -426,8 +494,12 @@ async function onDrop(column) {
     if (selectedTaskId.value === taskId && selectedTask.value) {
       selectedTask.value = { ...selectedTask.value, ptStatusId: column.id }
     }
+    // 只刷新来源列与目标列，保留其他列已加载的分页数据
+    await Promise.all([
+      sourceKey ? loadColumn(sourceKey, 1, false) : Promise.resolve(),
+      loadColumn(column.id, 1, false),
+    ])
   } catch (e) {
-    task.ptStatusId = previousStatusId
     showMessage(`移动失败：${e.message}`)
   }
 }
@@ -485,13 +557,13 @@ onBeforeUnmount(() => {
           @created="tags = $event"
         />
       </div>
-      <span v-if="hasFilter" class="filter-tip">已筛选 {{ filteredTasks.length }} / {{ tasks.length }} 个任务</span>
+      <span v-if="hasFilter" class="filter-tip">已筛选 {{ filteredTotal }} / {{ boardTotal }} 个任务</span>
     </div>
 
     <div ref="columnsRef" class="columns">
       <section
         v-for="column in columns"
-        :key="column.name"
+        :key="column.key"
         class="column"
         :class="{ 'drop-active': dragOverId === column.id }"
         @dragover.prevent="onDragOver(column)"
@@ -501,7 +573,7 @@ onBeforeUnmount(() => {
         <header class="column-header">
           <span class="dot" :style="{ background: column.color }"></span>
           <span class="column-name">{{ column.name }}</span>
-          <span class="count">{{ column.tasks.length }}</span>
+          <span class="count">{{ column.total }}</span>
           <button
             type="button"
             class="col-toggle"
@@ -543,9 +615,19 @@ onBeforeUnmount(() => {
             <p class="card-meta">创建于 {{ formatDateOnly(task.createdTme) }}</p>
           </article>
 
-          <p v-if="!column.tasks.length" class="empty">
+          <p v-if="column.loading && !column.tasks.length" class="empty">加载中…</p>
+          <p v-else-if="!column.tasks.length" class="empty">
             {{ hasFilter ? '没有符合筛选的任务' : '这个状态还没有任务' }}
           </p>
+          <button
+            v-if="column.tasks.length < column.total"
+            type="button"
+            class="load-more"
+            :disabled="column.loading"
+            @click.stop="loadMore(column)"
+          >
+            {{ column.loading ? '加载中…' : `加载更多（${column.tasks.length}/${column.total}）` }}
+          </button>
         </div>
       </section>
     </div>
@@ -929,6 +1011,28 @@ onBeforeUnmount(() => {
   text-align: center;
   font-size: 13px;
   color: #d1d5db;
+}
+
+.load-more {
+  flex-shrink: 0;
+  padding: 7px 0;
+  font-size: 12px;
+  color: #3b82f6;
+  background: #f9fafb;
+  border: 1px dashed #d1d5db;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.load-more:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+}
+
+.load-more:disabled {
+  color: #9ca3af;
+  cursor: not-allowed;
 }
 
 .modal-mask {
