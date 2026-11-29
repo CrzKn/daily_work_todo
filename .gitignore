@@ -75,3 +75,4 @@ __screenshots__/
 # Docker 部署
 .env
 
+.trae/

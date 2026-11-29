@@ -452,7 +452,12 @@ onBeforeUnmount(() => {
                 </span>
                 <span v-else class="muted">未设置</span>
               </td>
-              <td>{{ tagNamesOf(task).join('、') || '未设置' }}</td>
+              <td>
+                <div v-if="tagNamesOf(task).length" class="tag-list">
+                  <span v-for="name in tagNamesOf(task)" :key="name" class="chip tag">{{ name }}</span>
+                </div>
+                <span v-else class="muted">未设置</span>
+              </td>
               <td class="nowrap">
                 <template v-if="task.deadlineTime">
                   <span :class="{ 'deadline-overdue': isOverdue(task) }">{{ formatDateTime(task.deadlineTime) }}</span>
@@ -538,7 +543,12 @@ onBeforeUnmount(() => {
             </section>
             <section class="detail-section">
               <div class="detail-label">标签</div>
-              <div class="detail-value">{{ tagNamesOf(selectedTask).join('、') || '未设置' }}</div>
+              <div class="detail-value">
+                <div v-if="tagNamesOf(selectedTask).length" class="tag-list">
+                  <span v-for="name in tagNamesOf(selectedTask)" :key="name" class="chip tag">{{ name }}</span>
+                </div>
+                <span v-else>未设置</span>
+              </div>
             </section>
             <section class="detail-section">
               <div class="detail-label">截止时间</div>
@@ -936,6 +946,21 @@ onBeforeUnmount(() => {
 
 .chip.priority {
   font-weight: 500;
+}
+
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip.tag {
+  padding: 1px 8px;
+  line-height: 18px;
+  color: #1d4ed8;
+  background: #ffffff;
+  border: 1px solid currentColor;
+  border-radius: 999px;
 }
 
 .empty {
