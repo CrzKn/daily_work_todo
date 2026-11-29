@@ -106,4 +106,10 @@ public class PeriodicTask implements Serializable {
     @TableField(exist = false)
     private LocalDate nextPlanDate;
 
+    /**
+     * 待补生成期数（查询时计算，不存储）
+     */
+    @TableField(exist = false)
+    private Integer pendingCount;
+
 }

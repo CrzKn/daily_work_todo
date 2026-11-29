@@ -9,17 +9,22 @@ import com.daily_work_todo.entity.PeriodicTask;
 public interface PeriodicTaskService extends IService<PeriodicTask> {
 
     /**
-     * 检查并生成当天到期的周期任务，返回本次生成的任务数量
+     * 补生成所有启用规则从上次生成日期到今天的到期任务，返回本次生成的任务数量
      */
     int generateDueTasks();
 
     /**
-     * 重试生成当天到期的任务
+     * 立即补生成指定规则的待生成任务，返回生成数量
+     */
+    int generatePending(String id);
+
+    /**
+     * 重试生成失败的那一期任务
      */
     boolean retry(String id);
 
     /**
-     * 计算并填充下次计划日期
+     * 计算并填充下次计划日期与待补生成期数
      */
-    void fillNextPlanDate(PeriodicTask rule);
+    void fillPlanInfo(PeriodicTask rule);
 }

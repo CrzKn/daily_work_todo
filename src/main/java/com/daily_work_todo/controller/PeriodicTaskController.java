@@ -101,7 +101,7 @@ public class PeriodicTaskController {
     public PeriodicTask getById(@PathVariable("id") String id) {
         PeriodicTask rule = periodicTaskService.getById(id);
         if (rule != null) {
-            periodicTaskService.fillNextPlanDate(rule);
+            periodicTaskService.fillPlanInfo(rule);
         }
         return rule;
     }
@@ -115,7 +115,7 @@ public class PeriodicTaskController {
                 .eq(PeriodicTask::getDeleteStatus, 0)
                 .orderByDesc(PeriodicTask::getCreatedTime)
                 .list();
-        rules.forEach(periodicTaskService::fillNextPlanDate);
+        rules.forEach(periodicTaskService::fillPlanInfo);
         return rules;
     }
 
@@ -149,6 +149,14 @@ public class PeriodicTaskController {
     @PostMapping("/generate")
     public int generate() {
         return periodicTaskService.generateDueTasks();
+    }
+
+    /**
+     * 立即补生成指定规则的待生成任务，返回生成数量
+     */
+    @PostMapping("/{id}/generate")
+    public int generateForRule(@PathVariable("id") String id) {
+        return periodicTaskService.generatePending(id);
     }
 
     /**

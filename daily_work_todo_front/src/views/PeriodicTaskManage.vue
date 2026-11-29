@@ -251,8 +251,18 @@ async function toggleEnable(rule) {
   }
 }
 
-function isFailToday(rule) {
-  return rule.lastFailDate && rule.lastFailDate === toDateStr(todayDate())
+function isFailed(rule) {
+  return !!rule.lastFailDate
+}
+
+async function immediateGenerate(rule) {
+  try {
+    const count = await periodicApi.generateFor(rule.periodicTaskId)
+    showMessage(count > 0 ? `已补生成 ${count} 个任务` : '没有待补生成的任务')
+    await load()
+  } catch (e) {
+    showMessage(`生成失败：${e.message}`)
+  }
 }
 
 async function retry(rule) {
@@ -327,6 +337,7 @@ onBeforeUnmount(() => {
             <th>周期规则</th>
             <th>开始日期</th>
             <th>下次计划</th>
+            <th>待补生成</th>
             <th>状态</th>
             <th>创建时间</th>
             <th class="ops-col">操作</th>
@@ -336,14 +347,21 @@ onBeforeUnmount(() => {
           <tr v-for="rule in rules" :key="rule.periodicTaskId">
             <td>
               <div class="rule-title">{{ rule.title || '未命名任务' }}</div>
-              <div v-if="isFailToday(rule)" class="fail-hint">
-                本期生成失败
+              <div v-if="isFailed(rule)" class="fail-hint">
+                {{ formatDateOnly(rule.lastFailDate) }} 生成失败
                 <button type="button" class="link-btn" @click="retry(rule)">重试</button>
               </div>
             </td>
             <td>{{ cycleLabel(rule) }}</td>
             <td>{{ formatDateOnly(rule.startDate) }}</td>
             <td>{{ rule.enableStatus === 1 ? formatDateOnly(rule.nextPlanDate) : '—' }}</td>
+            <td>
+              <template v-if="rule.enableStatus === 1 && rule.pendingCount > 0">
+                <span class="pending-count">{{ rule.pendingCount }} 期</span>
+                <button type="button" class="link-btn" @click="immediateGenerate(rule)">立即生成</button>
+              </template>
+              <span v-else>—</span>
+            </td>
             <td>
               <span class="status-pill" :class="{ off: rule.enableStatus !== 1 }">
                 {{ rule.enableStatus === 1 ? '启用中' : '已停用' }}
@@ -535,7 +553,7 @@ onBeforeUnmount(() => {
 
 .rule-table {
   width: 100%;
-  min-width: 860px;
+  min-width: 960px;
   border-collapse: collapse;
   font-size: 13px;
   color: #374151;
@@ -570,6 +588,12 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   font-size: 12px;
   color: #dc2626;
+}
+
+.pending-count {
+  margin-right: 8px;
+  font-size: 12px;
+  color: #d97706;
 }
 
 .ops-col {

@@ -13,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.UUID;
@@ -29,6 +31,8 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     private static final String CYCLE_MONTHLY = "MONTHLY";
     // 周期任务生成的实例默认落到"待办"状态
     private static final String DEFAULT_STATUS_ID = "status_todo";
+    // 单条规则单次补生成的上限，避免异常数据导致长时间循环
+    private static final int MAX_PENDING_PER_RULE = 1000;
 
     @Autowired
     private PersonalTaskService personalTaskService;
@@ -37,11 +41,11 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     private PtStatusService ptStatusService;
 
     /**
-     * 检查并生成当天到期的周期任务。
-     * 使用 synchronized 避免并发请求重复生成。
+     * 补生成所有启用规则从「上次生成日期+1期」到今天的到期任务。
+     * 定时任务与页面访问共用该入口。
      */
     @Override
-    public synchronized int generateDueTasks() {
+    public int generateDueTasks() {
         LocalDate today = LocalDate.now();
         List<PeriodicTask> rules = lambdaQuery()
                 .eq(PeriodicTask::getDeleteStatus, 0)
@@ -49,69 +53,117 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
                 .list();
         int generated = 0;
         for (PeriodicTask rule : rules) {
-            if (rule.getStartDate() == null || today.isBefore(rule.getStartDate())) {
+            generated += generatePending(rule, today);
+        }
+        if (generated > 0) {
+            log.info("周期任务补生成完成，共生成 {} 条任务", generated);
+        }
+        return generated;
+    }
+
+    /**
+     * 立即补生成指定规则的待生成任务
+     */
+    @Override
+    public int generatePending(String id) {
+        PeriodicTask rule = getById(id);
+        if (!isEnabled(rule)) {
+            return 0;
+        }
+        return generatePending(rule, LocalDate.now());
+    }
+
+    /**
+     * 重试：优先重试失败的那一期；没有失败记录时按待生成日期补齐
+     */
+    @Override
+    public boolean retry(String id) {
+        PeriodicTask rule = getById(id);
+        if (!isEnabled(rule)) {
+            return false;
+        }
+        LocalDate failedDate = rule.getLastFailDate();
+        if (failedDate == null) {
+            return generatePending(rule, LocalDate.now()) > 0;
+        }
+        return generateTask(rule, failedDate);
+    }
+
+    @Override
+    public void fillPlanInfo(PeriodicTask rule) {
+        rule.setNextPlanDate(calcNextPlanDate(rule));
+        rule.setPendingCount(countPending(rule));
+    }
+
+    /**
+     * 生成规则在 [起点, 今天] 区间内的所有待生成日期
+     */
+    private int generatePending(PeriodicTask rule, LocalDate today) {
+        int generated = 0;
+        for (LocalDate planDate : pendingPlanDates(rule, today)) {
+            // 先以数据库条件更新抢占该计划日期，保证并发/多实例下同一期只生成一次
+            if (!claimPlanDate(rule, planDate)) {
                 continue;
             }
-            // 同一规则同一计划日期最多生成一次
-            if (today.equals(rule.getLastGenerateDate())) {
-                continue;
-            }
-            if (!matches(rule, today)) {
-                continue;
-            }
-            if (generateTask(rule, today)) {
+            if (generateTask(rule, planDate)) {
                 generated++;
             }
         }
         return generated;
     }
 
-    @Override
-    public boolean retry(String id) {
-        PeriodicTask rule = getById(id);
-        if (rule == null || rule.getDeleteStatus() == null || rule.getDeleteStatus() != 0) {
-            return false;
-        }
-        if (rule.getEnableStatus() == null || rule.getEnableStatus() != 1) {
-            return false;
-        }
-        LocalDate today = LocalDate.now();
-        if (rule.getStartDate() == null || today.isBefore(rule.getStartDate())) {
-            return false;
-        }
-        if (today.equals(rule.getLastGenerateDate())) {
-            return true;
-        }
-        if (!matches(rule, today)) {
-            return false;
-        }
-        return generateTask(rule, today);
-    }
-
-    @Override
-    public void fillNextPlanDate(PeriodicTask rule) {
-        rule.setNextPlanDate(calcNextPlanDate(rule));
-    }
-
     /**
-     * 判断指定日期是否符合周期规则
+     * 待生成日期 = 从 max(开始日期, 规则创建日期, 上次生成日期+1期) 起，到今天为止所有符合周期的日期
      */
-    private boolean matches(PeriodicTask rule, LocalDate date) {
-        String cycleType = rule.getCycleType();
-        if (CYCLE_DAILY.equals(cycleType)) {
-            return true;
+    private List<LocalDate> pendingPlanDates(PeriodicTask rule, LocalDate today) {
+        List<LocalDate> dates = new ArrayList<>();
+        if (!isEnabled(rule) || rule.getStartDate() == null || today.isBefore(rule.getStartDate())) {
+            return dates;
         }
-        if (CYCLE_WEEKLY.equals(cycleType)) {
-            return rule.getWeeklyDay() != null && date.getDayOfWeek().getValue() == rule.getWeeklyDay();
+        LocalDate from = rule.getStartDate();
+        // 不回补规则创建之前的日期
+        if (rule.getCreatedTime() != null) {
+            LocalDate createdDate = rule.getCreatedTime().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            if (createdDate.isAfter(from)) {
+                from = createdDate;
+            }
         }
-        if (CYCLE_MONTHLY.equals(cycleType)) {
-            return rule.getMonthlyDay() != null && date.getDayOfMonth() == rule.getMonthlyDay();
+        // 已生成过的期数不再重复生成
+        LocalDate lastGenerated = rule.getLastGenerateDate();
+        if (lastGenerated != null) {
+            LocalDate afterLast = nextAfter(rule, lastGenerated);
+            if (afterLast != null && afterLast.isAfter(from)) {
+                from = afterLast;
+            }
         }
-        return false;
+        LocalDate cursor = nextOnOrAfter(rule, from);
+        while (cursor != null && !cursor.isAfter(today) && dates.size() < MAX_PENDING_PER_RULE) {
+            dates.add(cursor);
+            cursor = nextAfter(rule, cursor);
+        }
+        return dates;
     }
 
     /**
-     * 生成一条任务实例，并更新规则的生成记录
+     * 抢占计划日期：仅当规则仍启用且未生成到该日期时更新成功，更新成功者负责生成任务
+     */
+    private boolean claimPlanDate(PeriodicTask rule, LocalDate planDate) {
+        boolean claimed = lambdaUpdate()
+                .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
+                .eq(PeriodicTask::getDeleteStatus, 0)
+                .eq(PeriodicTask::getEnableStatus, 1)
+                .apply("(last_generate_date IS NULL OR last_generate_date < {0})", planDate)
+                .set(PeriodicTask::getLastGenerateDate, planDate)
+                .set(PeriodicTask::getUpdatedTime, new Date())
+                .update();
+        if (claimed) {
+            rule.setLastGenerateDate(planDate);
+        }
+        return claimed;
+    }
+
+    /**
+     * 生成一条任务实例，并记录生成结果
      */
     private boolean generateTask(PeriodicTask rule, LocalDate planDate) {
         try {
@@ -139,18 +191,16 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
 
             lambdaUpdate()
                     .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
-                    .set(PeriodicTask::getLastGenerateDate, planDate)
                     .set(PeriodicTask::getLastGenerateTaskId, task.getPtId())
                     .set(PeriodicTask::getLastFailDate, null)
                     .set(PeriodicTask::getUpdatedTime, new Date())
                     .update();
 
-            rule.setLastGenerateDate(planDate);
             rule.setLastGenerateTaskId(task.getPtId());
             rule.setLastFailDate(null);
             return true;
         } catch (Exception e) {
-            log.error("周期任务生成失败，规则ID：{}", rule.getPeriodicTaskId(), e);
+            log.error("周期任务生成失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), planDate, e);
             lambdaUpdate()
                     .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
                     .set(PeriodicTask::getLastFailDate, planDate)
@@ -161,11 +211,24 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         }
     }
 
+    private boolean isEnabled(PeriodicTask rule) {
+        return rule != null
+                && Integer.valueOf(0).equals(rule.getDeleteStatus())
+                && Integer.valueOf(1).equals(rule.getEnableStatus());
+    }
+
     /**
-     * 计算下次计划日期：不早于开始日期、不早于当天、符合周期条件、当天已生成时顺延到下一期
+     * 待补生成期数：启用规则中尚未生成的到期日期数量
+     */
+    private int countPending(PeriodicTask rule) {
+        return pendingPlanDates(rule, LocalDate.now()).size();
+    }
+
+    /**
+     * 计算下次计划日期：不早于开始日期、不早于当天、符合周期条件、已生成过的期数之后
      */
     private LocalDate calcNextPlanDate(PeriodicTask rule) {
-        if (rule.getEnableStatus() == null || rule.getEnableStatus() != 1) {
+        if (!isEnabled(rule)) {
             return null;
         }
         LocalDate today = LocalDate.now();
@@ -177,8 +240,9 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         if (candidate == null) {
             return null;
         }
-        if (candidate.equals(today) && today.equals(rule.getLastGenerateDate())) {
-            candidate = nextAfter(rule, candidate);
+        LocalDate lastGenerated = rule.getLastGenerateDate();
+        if (lastGenerated != null && !candidate.isAfter(lastGenerated)) {
+            candidate = nextAfter(rule, lastGenerated);
         }
         return candidate;
     }
