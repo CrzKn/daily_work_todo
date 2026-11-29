@@ -6,7 +6,14 @@ export async function request(url, options = {}) {
     ...options,
   })
   if (!res.ok) {
-    throw new Error(`请求失败(${res.status})`)
+    let message = `请求失败(${res.status})`
+    try {
+      const data = await res.json()
+      if (data && data.message) message = data.message
+    } catch (e) {
+      // 响应体非 JSON 时忽略，使用默认消息
+    }
+    throw new Error(message)
   }
   return res.json()
 }

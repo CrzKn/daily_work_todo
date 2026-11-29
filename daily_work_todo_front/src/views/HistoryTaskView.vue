@@ -31,6 +31,7 @@ watch(keyword, (v) => {
 const filters = reactive({
   priorityId: '',
   tagId: '',
+  deadlineFilter: '',
   archivedStart: '',
   archivedEnd: '',
 })
@@ -107,6 +108,7 @@ async function loadData() {
       keyword: keywordEffective.value,
       priorityId: filters.priorityId,
       tagId: filters.tagId,
+      deadlineFilter: filters.deadlineFilter,
       archivedStart: filters.archivedStart,
       archivedEnd: filters.archivedEnd,
       page: currentPage.value,
@@ -146,6 +148,7 @@ function resetFilters() {
   keywordEffective.value = ''
   filters.priorityId = ''
   filters.tagId = ''
+  filters.deadlineFilter = ''
   filters.archivedStart = ''
   filters.archivedEnd = ''
   currentPage.value = 1
@@ -156,6 +159,7 @@ const hasFilter = computed(
     !!keywordEffective.value ||
     !!filters.priorityId ||
     !!filters.tagId ||
+    !!filters.deadlineFilter ||
     !!filters.archivedStart ||
     !!filters.archivedEnd,
 )
@@ -174,6 +178,7 @@ watch(
     pageSize,
     () => filters.priorityId,
     () => filters.tagId,
+    () => filters.deadlineFilter,
     () => filters.archivedStart,
     () => filters.archivedEnd,
   ],
@@ -273,6 +278,12 @@ function formatDateTime(value) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+function isOverdue(task) {
+  if (!task?.deadlineTime) return false
+  const time = new Date(task.deadlineTime).getTime()
+  return !isNaN(time) && time < Date.now()
+}
+
 function truncate(text, max = 60) {
   if (!text) return ''
   return text.length > max ? text.slice(0, max) + '…' : text
@@ -359,6 +370,15 @@ onBeforeUnmount(() => {
             @created="tags = $event"
           />
         </div>
+        <div class="filter-item inline">
+          <label class="filter-label">截止日期</label>
+          <select id="history-filter-deadline" v-model="filters.deadlineFilter" class="filter-input">
+            <option value="">全部</option>
+            <option value="today">今日到期</option>
+            <option value="overdue">已逾期</option>
+            <option value="next7days">未来 7 天</option>
+          </select>
+        </div>
         <div class="filter-item date-range">
           <label class="filter-label">归档时间</label>
           <div class="date-range-inputs">
@@ -398,6 +418,7 @@ onBeforeUnmount(() => {
               <th>状态</th>
               <th>优先级</th>
               <th>标签</th>
+              <th>截止时间</th>
               <th>归档时间</th>
               <th>创建时间</th>
               <th class="ops-col">操作</th>
@@ -432,6 +453,13 @@ onBeforeUnmount(() => {
                 <span v-else class="muted">未设置</span>
               </td>
               <td>{{ tagNamesOf(task).join('、') || '未设置' }}</td>
+              <td class="nowrap">
+                <template v-if="task.deadlineTime">
+                  <span :class="{ 'deadline-overdue': isOverdue(task) }">{{ formatDateTime(task.deadlineTime) }}</span>
+                  <span v-if="isOverdue(task)" class="overdue-tag">已逾期</span>
+                </template>
+                <span v-else class="muted">未设置</span>
+              </td>
               <td class="nowrap">
                 {{ formatDateTime(archivedDisplay(task)) }}
                 <span v-if="!task.archivedTime" class="muted note">（更新时间兜底）</span>
@@ -511,6 +539,16 @@ onBeforeUnmount(() => {
             <section class="detail-section">
               <div class="detail-label">标签</div>
               <div class="detail-value">{{ tagNamesOf(selectedTask).join('、') || '未设置' }}</div>
+            </section>
+            <section class="detail-section">
+              <div class="detail-label">截止时间</div>
+              <div class="detail-value">
+                <template v-if="selectedTask.deadlineTime">
+                  <span :class="{ 'deadline-overdue': isOverdue(selectedTask) }">{{ formatDateTime(selectedTask.deadlineTime) }}</span>
+                  <span v-if="isOverdue(selectedTask)" class="overdue-tag">已逾期</span>
+                </template>
+                <span v-else>未设置</span>
+              </div>
             </section>
             <section class="detail-section">
               <div class="detail-label">创建时间</div>
@@ -659,6 +697,11 @@ onBeforeUnmount(() => {
 
 .filter-item.inline :deep(.priority-select),
 .filter-item.inline :deep(.tag-select-trigger) {
+  flex: 1;
+  min-width: 0;
+}
+
+.filter-item.inline .filter-input {
   flex: 1;
   min-width: 0;
 }
@@ -866,6 +909,21 @@ onBeforeUnmount(() => {
 
 .note {
   font-size: 12px;
+}
+
+.overdue-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #ffffff;
+  background: #ef4444;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.deadline-overdue {
+  color: #dc2626;
 }
 
 .chip {

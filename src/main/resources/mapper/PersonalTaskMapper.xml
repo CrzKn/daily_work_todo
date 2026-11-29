@@ -36,6 +36,20 @@
             </foreach>
             )
         </if>
+        <if test="q.deadlineFilter != null and q.deadlineFilter != ''">
+            <choose>
+                <when test="q.deadlineFilter == 'today'">
+                    AND t.deadline_time IS NOT NULL AND DATE(t.deadline_time) = CURDATE()
+                </when>
+                <when test="q.deadlineFilter == 'overdue'">
+                    AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; NOW()
+                </when>
+                <when test="q.deadlineFilter == 'next7days'">
+                    AND t.deadline_time IS NOT NULL AND t.deadline_time &gt;= NOW()
+                    AND t.deadline_time &lt; DATE_ADD(NOW(), INTERVAL 7 DAY)
+                </when>
+            </choose>
+        </if>
     </sql>
 
     <!-- 看板范围：排除已归档，支持按状态与未分类筛选 -->

@@ -44,6 +44,9 @@ public class PersonalTask implements Serializable {
     private Date deadlineTime;
 //归档时间，进入历史状态时写入，离开历史状态时清空，可空
     private Date archivedTime;
+//清除截止日期的提交标记，仅用于编辑时区分「未传」与「清空」，不落库
+    @TableField(exist = false)
+    private Boolean clearDeadline;
 
 }
 

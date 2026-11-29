@@ -28,9 +28,14 @@ const message = ref('')
 const collapsed = ref({})
 const showCreate = ref(false)
 const submitting = ref(false)
-const createForm = ref({ title: '', content: '', tagId: '', priorityId: '' })
+const createForm = ref({ title: '', content: '', tagId: '', priorityId: '', deadline: '' })
 const filterPriorityId = ref('')
 const filterTagId = ref('')
+// 截止日期筛选：'' 全部、today 今日到期、overdue 已逾期、next7days 未来 7 天
+const filterDeadline = ref('')
+// 详情弹框中截止日期的本地输入值与原始值，用于区分「清空」与「未修改」
+const detailDeadlineInput = ref('')
+const detailDeadlineOriginal = ref('')
 // 关键字搜索：停止输入 300ms 后生效，与优先级、标签筛选叠加
 const keyword = ref('')
 const keywordEffective = ref('')
@@ -126,7 +131,11 @@ const filterTagIds = computed(() =>
 )
 
 const hasFilter = computed(
-  () => !!keywordEffective.value || !!filterPriorityId.value || filterTagIds.value.length > 0,
+  () =>
+    !!keywordEffective.value ||
+    !!filterPriorityId.value ||
+    filterTagIds.value.length > 0 ||
+    !!filterDeadline.value,
 )
 
 // 与优先级管理页圆点保持一致：排序值越小越红，越大越绿
@@ -166,6 +175,43 @@ function formatDateOnly(value) {
   if (isNaN(date.getTime())) return String(value)
   const pad = (n) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+// 截止日期输入框使用本地时间格式 YYYY-MM-DDTHH:mm
+function toLocalInput(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (isNaN(date.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+// 本地输入值转为带时区的 ISO 字符串，避免后端按 UTC 解析造成时间偏移
+function toISOStringOrNull(value) {
+  if (!value) return null
+  const date = new Date(value)
+  return isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+// 截止日期选择器的最小值：取「下一分钟」，避免选中已过去的当前分钟（语义为严格晚于当前时间）
+const deadlineMin = ref('')
+function refreshDeadlineMin() {
+  const d = new Date(Date.now() + 60_000)
+  d.setSeconds(0, 0)
+  deadlineMin.value = toLocalInput(d)
+}
+
+// 截止日期校验：必须严格大于当前时间（等于也不允许）
+function isDeadlineInFuture(value) {
+  const iso = toISOStringOrNull(value)
+  if (!iso) return true
+  return new Date(iso).getTime() > Date.now()
+}
+
+function isOverdue(task) {
+  if (!task?.deadlineTime) return false
+  const time = new Date(task.deadlineTime).getTime()
+  return !isNaN(time) && time < Date.now()
 }
 
 function truncate(text, maxLen = 60) {
@@ -242,6 +288,7 @@ async function loadColumn(key, page, append) {
       keyword: keywordEffective.value,
       priorityId: filterPriorityId.value,
       tagId: filterTagId.value,
+      deadlineFilter: filterDeadline.value,
       page,
       size: COLUMN_PAGE_SIZE,
     }
@@ -266,7 +313,7 @@ function loadMore(column) {
 }
 
 // 筛选条件变化后重新拉取各列第一页
-watch([keywordEffective, filterPriorityId, filterTagId], () => {
+watch([keywordEffective, filterPriorityId, filterTagId, filterDeadline], () => {
   if (!statuses.value.length) return
   reloadColumns()
 })
@@ -275,8 +322,11 @@ async function openDetail(task) {
   selectedTaskId.value = task.ptId
   detailLoading.value = true
   selectedTask.value = null
+  refreshDeadlineMin()
   try {
     selectedTask.value = await taskApi.getById(task.ptId)
+    detailDeadlineInput.value = toLocalInput(selectedTask.value.deadlineTime)
+    detailDeadlineOriginal.value = selectedTask.value.deadlineTime || ''
   } catch (e) {
     showMessage(`加载详情失败：${e.message}`)
     selectedTaskId.value = ''
@@ -288,6 +338,8 @@ async function openDetail(task) {
 function closeDetail() {
   selectedTaskId.value = ''
   selectedTask.value = null
+  detailDeadlineInput.value = ''
+  detailDeadlineOriginal.value = ''
   deleteConfirmOpen.value = false
 }
 
@@ -314,6 +366,16 @@ async function saveTask() {
     showWarning('任务标题不能为空', '请先填写任务标题再保存。')
     return
   }
+  // 方案A：以分钟精度比较截止日期是否被改动（后端返回值带秒，输入框仅到分钟，需归一化后比较）。
+  // 仅当改动为一个非空未来值时才校验；未改动则不提交 deadlineTime，由后端保留原值（即使已过期）；清空走 clearDeadline。
+  const inputVal = detailDeadlineInput.value
+  const origLocal = toLocalInput(detailDeadlineOriginal.value)
+  const deadlineChanged = inputVal !== origLocal
+  const newDeadlineISO = toISOStringOrNull(inputVal)
+  if (deadlineChanged && newDeadlineISO != null && !isDeadlineInFuture(inputVal)) {
+    showWarning('截止日期无效', '截止日期必须晚于当前时间。')
+    return
+  }
   saving.value = true
   try {
     const payload = { ...task }
@@ -321,6 +383,15 @@ async function saveTask() {
     payload.content = payload.content ?? ''
     if (payload.priorityId === '') payload.priorityId = null
     if (payload.tagId === '') payload.tagId = null
+    if (deadlineChanged) {
+      // 改动时提交新值；清空时为 null，配合 clearDeadline 通知后端置空
+      payload.deadlineTime = newDeadlineISO
+      payload.clearDeadline = !inputVal && !!detailDeadlineOriginal.value
+    } else {
+      // 未改动截止日期：不提交该字段，后端保留原值（方案A，避免阻断已逾期任务的其他字段编辑）
+      payload.deadlineTime = undefined
+      payload.clearDeadline = false
+    }
     const ok = await taskApi.update(payload)
     if (!ok) throw new Error('后端返回失败')
     // 保存成功后重新加载所有数据（后端 list 已改为按优先级/创建时间/更新时间排序）
@@ -371,7 +442,8 @@ async function confirmDelete() {
 }
 
 function openCreate() {
-  createForm.value = { title: '', content: '', tagId: '', priorityId: '' }
+  createForm.value = { title: '', content: '', tagId: '', priorityId: '', deadline: '' }
+  refreshDeadlineMin()
   showCreate.value = true
 }
 
@@ -381,9 +453,13 @@ function closeCreate() {
 }
 
 async function submitCreate() {
-  const { title, content, tagId, priorityId } = createForm.value
+  const { title, content, tagId, priorityId, deadline } = createForm.value
   if (!title.trim()) {
     showWarning('任务标题不能为空', '请先填写任务标题再创建。')
+    return
+  }
+  if (deadline && !isDeadlineInFuture(deadline)) {
+    showWarning('截止日期无效', '截止日期必须晚于当前时间。')
     return
   }
   submitting.value = true
@@ -393,6 +469,7 @@ async function submitCreate() {
       content: content?.trim() ?? '',
       tagId: tagId || null,
       priorityId: priorityId || null,
+      deadlineTime: toISOStringOrNull(deadline),
     })
     if (!ok) throw new Error('后端返回失败')
     showMessage(`【${title.trim()}】已创建`)
@@ -557,6 +634,15 @@ onBeforeUnmount(() => {
           @created="tags = $event"
         />
       </div>
+      <div class="filter-item">
+        <span class="filter-label">截止日期</span>
+        <select v-model="filterDeadline" class="keyword-input">
+          <option value="">全部</option>
+          <option value="today">今日到期</option>
+          <option value="overdue">已逾期</option>
+          <option value="next7days">未来 7 天</option>
+        </select>
+      </div>
       <span v-if="hasFilter" class="filter-tip">已筛选 {{ filteredTotal }} / {{ boardTotal }} 个任务</span>
     </div>
 
@@ -613,6 +699,10 @@ onBeforeUnmount(() => {
               </template>
             </div>
             <p class="card-meta">创建于 {{ formatDateOnly(task.createdTme) }}</p>
+            <p v-if="task.deadlineTime" class="card-deadline" :class="{ overdue: isOverdue(task) }">
+              截止 {{ formatDate(task.deadlineTime) }}
+              <span v-if="isOverdue(task)" class="overdue-tag">已逾期</span>
+            </p>
           </article>
 
           <p v-if="column.loading && !column.tasks.length" class="empty">加载中…</p>
@@ -674,6 +764,22 @@ onBeforeUnmount(() => {
           <section class="detail-section">
             <label class="detail-label" for="dt-tag">标签（可多选）</label>
             <TagMultiSelect v-model="selectedTask.tagId" :tags="tags" input-id="dt-tag" @created="tags = $event" />
+          </section>
+
+          <section class="detail-section">
+            <label class="detail-label" for="dt-deadline">截止日期</label>
+            <div class="deadline-row">
+              <input id="dt-deadline" v-model="detailDeadlineInput" type="datetime-local" class="form-input" :min="deadlineMin" />
+              <button
+                v-if="detailDeadlineInput"
+                type="button"
+                class="link-btn"
+                @click="detailDeadlineInput = ''"
+              >
+                清除
+              </button>
+              <span v-if="isOverdue(selectedTask)" class="overdue-tag">已逾期</span>
+            </div>
           </section>
 
           <section class="detail-section">
@@ -740,6 +846,11 @@ onBeforeUnmount(() => {
           <section class="detail-section">
             <label class="detail-label" for="nc-tag">标签（可多选）</label>
             <TagMultiSelect v-model="createForm.tagId" :tags="tags" input-id="nc-tag" @created="tags = $event" />
+          </section>
+
+          <section class="detail-section">
+            <label class="detail-label" for="nc-deadline">截止日期</label>
+            <input id="nc-deadline" v-model="createForm.deadline" type="datetime-local" class="form-input" :min="deadlineMin" />
           </section>
         </div>
 
@@ -977,6 +1088,46 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 12px;
   color: #9ca3af;
+}
+
+.card-deadline {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.card-deadline.overdue {
+  color: #dc2626;
+}
+
+.overdue-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  color: #ffffff;
+  background: #ef4444;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.deadline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.link-btn {
+  padding: 0;
+  font-size: 13px;
+  color: #3b82f6;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
 }
 
 .card-tags {

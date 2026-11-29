@@ -44,6 +44,8 @@ public class PersonalTaskController {
      */
     @PostMapping
     public boolean save(@RequestBody PersonalTask personalTask) {
+        // 新建任务若设置了截止日期，必须严格晚于当前时间
+        validateFutureDeadline(personalTask.getDeadlineTime());
         // 创建时间为当前时间，新建时不设置更新时间
         personalTask.setCreatedTme(new Date());
         personalTask.setPtId(UUID.randomUUID().toString());
@@ -73,11 +75,18 @@ public class PersonalTaskController {
     /**
      * 根据主键更新个人任务
      * 状态变更时维护归档时间：进入历史状态写入当前时间，离开历史状态置空，历史状态之间流转保持不变
+     * 截止日期置空需显式提交 clearDeadline=true（MyBatis-Plus 默认忽略 null 字段）
      */
     @PutMapping
     public boolean updateById(@RequestBody PersonalTask personalTask) {
         personalTask.setUpdatedTime(new Date());
         String clearArchivedForId = null;
+        boolean clearDeadline = Boolean.TRUE.equals(personalTask.getClearDeadline());
+        // 方案A：仅当本次提交携带了新的截止日期（非空、非清除操作）时才校验必须晚于当前时间；
+        // 未改动截止日期时（deadlineTime 为 null 且非清除）保留原值，即使原值已过期也不阻断编辑。
+        if (personalTask.getDeadlineTime() != null && !clearDeadline) {
+            validateFutureDeadline(personalTask.getDeadlineTime());
+        }
         if (personalTask.getPtId() != null && personalTask.getPtStatusId() != null) {
             PersonalTask old = personalTaskService.getById(personalTask.getPtId());
             if (old != null && !personalTask.getPtStatusId().equals(old.getPtStatusId())) {
@@ -98,6 +107,12 @@ public class PersonalTaskController {
             personalTaskService.lambdaUpdate()
                     .eq(PersonalTask::getPtId, clearArchivedForId)
                     .set(PersonalTask::getArchivedTime, null)
+                    .update();
+        }
+        if (ok && clearDeadline) {
+            personalTaskService.lambdaUpdate()
+                    .eq(PersonalTask::getPtId, personalTask.getPtId())
+                    .set(PersonalTask::getDeadlineTime, null)
                     .update();
         }
         return ok;
@@ -146,6 +161,19 @@ public class PersonalTaskController {
         }
         PtStatus status = ptStatusService.getById(statusId);
         return status != null && Integer.valueOf(1).equals(status.getIsHistory());
+    }
+
+    /**
+     * 校验截止日期必须严格晚于当前时间（语义边界：等于当前时间也不允许）。
+     * 为 null 表示不设置截止日期，直接放行。
+     */
+    private void validateFutureDeadline(Date deadlineTime) {
+        if (deadlineTime == null) {
+            return;
+        }
+        if (!deadlineTime.after(new Date())) {
+            throw new IllegalArgumentException("截止日期必须晚于当前时间");
+        }
     }
 
     /**
