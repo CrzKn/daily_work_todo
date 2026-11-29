@@ -1,0 +1,92 @@
+package com.daily_work_todo.dto;
+
+import lombok.Data;
+import org.springframework.format.annotation.DateTimeFormat;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * 任务分页与查询参数：任务看板与已归档列表共用
+ */
+@Data
+public class PersonalTaskQuery {
+
+    /** 关键字，匹配任务标题或内容 */
+    private String keyword;
+
+    /** 优先级id */
+    private String priorityId;
+
+    /** 标签id，多选时逗号分隔，命中任一标签即匹配 */
+    private String tagId;
+
+    /** 状态id，为空时不限制状态 */
+    private String ptStatusId;
+
+    /** 仅查询未分类任务：状态为空或不在未删除的状态列表中 */
+    private Boolean uncategorized;
+
+    /** 归档时间起（含当天） */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate archivedStart;
+
+    /** 归档时间止（含当天） */
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate archivedEnd;
+
+    /** 截止日期筛选：today 今日到期、overdue 已逾期、next7days 未来 7 天；为空不限制 */
+    private String deadlineFilter;
+
+    /** 页码，从 1 开始 */
+    private Integer page;
+
+    /** 每页条数 */
+    private Integer size;
+
+    /** 拆分后的标签id，供 SQL 遍历使用 */
+    private List<String> tagIds;
+
+    public long normalizedPage() {
+        return page == null || page < 1 ? 1 : page;
+    }
+
+    public long normalizedSize() {
+        int value = size == null ? 10 : size;
+        return Math.min(Math.max(value, 1), 100);
+    }
+
+    public long offset() {
+        return (normalizedPage() - 1) * normalizedSize();
+    }
+
+    /**
+     * 整理查询条件：关键字去首尾空格，逗号分隔的标签拆分为列表
+     */
+    public void normalize() {
+        if (keyword != null) {
+            keyword = keyword.trim();
+            if (keyword.isEmpty()) {
+                keyword = null;
+            }
+        }
+        if (deadlineFilter != null) {
+            deadlineFilter = deadlineFilter.trim();
+            if (!"today".equals(deadlineFilter) && !"overdue".equals(deadlineFilter)
+                    && !"next7days".equals(deadlineFilter)) {
+                deadlineFilter = null;
+            }
+        }
+        List<String> ids = new ArrayList<>();
+        if (tagId != null) {
+            for (String id : tagId.split(",")) {
+                String trimmed = id.trim();
+                if (!trimmed.isEmpty() && !ids.contains(trimmed)) {
+                    ids.add(trimmed);
+                }
+            }
+        }
+        tagIds = ids;
+    }
+}

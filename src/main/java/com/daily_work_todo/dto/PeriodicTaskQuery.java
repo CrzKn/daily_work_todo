@@ -1,0 +1,44 @@
+package com.daily_work_todo.dto;
+
+import lombok.Data;
+
+/**
+ * 周期任务规则分页与查询参数
+ */
+@Data
+public class PeriodicTaskQuery {
+
+    /** 关键字，匹配规则标题或内容 */
+    private String keyword;
+
+    /** 启用状态：1 启用、0 停用，为空时不限制 */
+    private Integer enableStatus;
+
+    /** 页码，从 1 开始 */
+    private Integer page;
+
+    /** 每页条数 */
+    private Integer size;
+
+    public long normalizedPage() {
+        return page == null || page < 1 ? 1 : page;
+    }
+
+    public long normalizedSize() {
+        int value = size == null ? 10 : size;
+        return Math.min(Math.max(value, 1), 100);
+    }
+
+    public long offset() {
+        return (normalizedPage() - 1) * normalizedSize();
+    }
+
+    public void normalize() {
+        if (keyword != null) {
+            keyword = keyword.trim();
+            if (keyword.isEmpty()) {
+                keyword = null;
+            }
+        }
+    }
+}
