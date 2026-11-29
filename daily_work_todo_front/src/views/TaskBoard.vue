@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createCrudApi } from '../api/crud'
 import { periodicApi } from '../api/periodic'
 import PrioritySelect from '../components/PrioritySelect.vue'
@@ -28,6 +28,16 @@ const submitting = ref(false)
 const createForm = ref({ title: '', content: '', tagId: '', priorityId: '' })
 const filterPriorityId = ref('')
 const filterTagId = ref('')
+// 关键字搜索：停止输入 300ms 后生效，与优先级、标签筛选叠加
+const keyword = ref('')
+const keywordEffective = ref('')
+let keywordTimer = null
+watch(keyword, (value) => {
+  if (keywordTimer) clearTimeout(keywordTimer)
+  keywordTimer = setTimeout(() => {
+    keywordEffective.value = (value || '').trim().toLowerCase()
+  }, 300)
+})
 
 const COLUMN_COLORS = [
   '#9ca3af',
@@ -90,11 +100,19 @@ const filterTagIds = computed(() =>
     .filter(Boolean),
 )
 
-const hasFilter = computed(() => !!filterPriorityId.value || filterTagIds.value.length > 0)
+const hasFilter = computed(
+  () => !!keywordEffective.value || !!filterPriorityId.value || filterTagIds.value.length > 0,
+)
 
-// 筛选：优先级需完全匹配；标签只要命中任意一个已选标签即保留
+// 筛选：关键字匹配标题或内容；优先级需完全匹配；标签只要命中任意一个已选标签即保留
 const filteredTasks = computed(() =>
   tasks.value.filter((task) => {
+    if (keywordEffective.value) {
+      const kw = keywordEffective.value
+      const title = (task.title || '').toLowerCase()
+      const content = (task.content || '').toLowerCase()
+      if (!title.includes(kw) && !content.includes(kw)) return false
+    }
     if (filterPriorityId.value && String(task.priorityId) !== String(filterPriorityId.value)) {
       return false
     }
@@ -424,6 +442,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
   window.removeEventListener('dragover', onWindowDragOver)
   stopDragScroll()
+  if (keywordTimer) clearTimeout(keywordTimer)
 })
 </script>
 
@@ -436,6 +455,16 @@ onBeforeUnmount(() => {
     </header>
 
     <div class="filter-bar">
+      <div class="filter-item">
+        <span class="filter-label">关键字</span>
+        <input
+          v-model="keyword"
+          class="keyword-input"
+          type="text"
+          placeholder="搜索标题或内容"
+          aria-label="搜索任务标题或内容"
+        />
+      </div>
       <div class="filter-item">
         <span class="filter-label">优先级</span>
         <PrioritySelect
@@ -714,6 +743,24 @@ onBeforeUnmount(() => {
 .filter-item :deep(.tag-select-trigger) {
   flex: 1;
   min-width: 0;
+}
+
+.keyword-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 13px;
+  color: #111827;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.keyword-input:focus {
+  border-color: #3b82f6;
 }
 
 .filter-tip {
