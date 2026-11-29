@@ -48,6 +48,13 @@ const statusNameMap = computed(() => {
   statuses.value.forEach((s) => { map[s.ptStatusId] = s.ptStatusName })
   return map
 })
+
+// 已归档状态不计入可恢复的目标状态
+const ARCHIVED_STATUS_ID = 'status_archived'
+// 可恢复的目标状态：列表接口已过滤软删除项，这里再排除归档/历史状态，避免恢复后立即被再次归档
+const restoreTargetStatuses = computed(() =>
+  statuses.value.filter((s) => s.ptStatusId !== ARCHIVED_STATUS_ID && s.isHistory !== 1),
+)
 const priorityNameMap = computed(() => {
   const map = {}
   priorities.value.forEach((p) => { map[p.priorityId] = p.priorityName })
@@ -114,6 +121,7 @@ async function loadData() {
     statuses.value = [...(statusList || [])].sort((a, b) => (a.ptStatusOrder ?? 0) - (b.ptStatusOrder ?? 0))
     priorities.value = priorityList || []
     tags.value = tagList || []
+    selectedIds.value = []
   } catch (e) {
     showMessage(`加载失败：${e.message}`)
   } finally {
@@ -202,6 +210,86 @@ watch(totalPages, (tp) => {
   if (currentPage.value > tp) currentPage.value = tp
 })
 
+// 批量恢复：选择范围限定在当前页，筛选或翻页后自动清空
+const selectedIds = ref([])
+const selectedSet = computed(() => new Set(selectedIds.value))
+const pageIds = computed(() => pagedTasks.value.map((t) => t.ptId))
+const allPageSelected = computed(
+  () => pageIds.value.length > 0 && pageIds.value.every((id) => selectedSet.value.has(id)),
+)
+const somePageSelected = computed(() => pageIds.value.some((id) => selectedSet.value.has(id)))
+
+function isSelected(id) {
+  return selectedSet.value.has(id)
+}
+
+function toggleSelect(task) {
+  selectedIds.value = selectedSet.value.has(task.ptId)
+    ? selectedIds.value.filter((id) => id !== task.ptId)
+    : [...selectedIds.value, task.ptId]
+}
+
+function toggleSelectPage() {
+  selectedIds.value = allPageSelected.value
+    ? selectedIds.value.filter((id) => !pageIds.value.includes(id))
+    : [...new Set([...selectedIds.value, ...pageIds.value])]
+}
+
+function clearSelection() {
+  selectedIds.value = []
+}
+
+const selectedTasks = computed(() => historyTasks.value.filter((t) => selectedSet.value.has(t.ptId)))
+
+// 恢复弹框：单条与批量共用，恢复时选择目标状态
+const restoreOpen = ref(false)
+const restoreTasks = ref([])
+const restoreStatusId = ref('')
+const restoring = ref(false)
+
+function openRestore(target) {
+  const list = (Array.isArray(target) ? target : [target]).filter(Boolean)
+  if (!list.length) return
+  if (!restoreTargetStatuses.value.length) {
+    showMessage('没有可恢复的目标状态，请先在设置中维护任务状态')
+    return
+  }
+  restoreTasks.value = list
+  restoreStatusId.value = restoreTargetStatuses.value[0].ptStatusId
+  restoreOpen.value = true
+}
+
+function closeRestore() {
+  restoreOpen.value = false
+  restoreTasks.value = []
+  restoreStatusId.value = ''
+}
+
+async function confirmRestore() {
+  const ids = restoreTasks.value.map((t) => t.ptId)
+  if (!ids.length || !restoreStatusId.value || restoring.value) return
+  const count = ids.length
+  const firstTitle = restoreTasks.value[0]?.title || '未命名任务'
+  const targetName = statusNameMap.value[restoreStatusId.value] || '目标状态'
+  restoring.value = true
+  try {
+    const ok = await historyApi.restore(ids, restoreStatusId.value)
+    if (!ok) throw new Error('后端返回失败')
+    closeRestore()
+    closeDetail()
+    clearSelection()
+    showMessage(count > 1 ? `已恢复 ${count} 个任务到${targetName}` : `【${firstTitle}】已恢复到${targetName}`)
+    await loadData()
+  } catch (e) {
+    showMessage(`恢复失败：${e.message}`)
+  } finally {
+    restoring.value = false
+  }
+}
+
+// 选择依赖当前页与筛选结果，变化后清空，避免恢复不可见的任务
+watch([keywordEffective, pageSize, currentPage, filters], clearSelection)
+
 function formatDateTime(value) {
   if (!value) return '-'
   const d = new Date(value)
@@ -236,10 +324,9 @@ function onMaskUp() {
 }
 
 function onKeydown(e) {
-  if (e.key === 'Escape' && selectedTask.value) {
-    closeDetail()
-    e.stopPropagation()
-  }
+  if (e.key !== 'Escape') return
+  if (restoreOpen.value) closeRestore()
+  else if (selectedTask.value) closeDetail()
 }
 
 onMounted(() => {
@@ -257,6 +344,11 @@ onBeforeUnmount(() => {
     <header class="page-header">
       <h2 class="page-title">已归档任务</h2>
       <span v-if="message" class="page-message">{{ message }}</span>
+      <span v-if="selectedIds.length" class="selection-tip">
+        已选 {{ selectedIds.length }} 条
+        <button type="button" class="link-btn" @click="openRestore(selectedTasks)">批量恢复</button>
+        <button type="button" class="link-btn muted" @click="clearSelection">清空选择</button>
+      </span>
       <span class="result-count" v-if="!loading">共 {{ sortedTasks.length }} 条</span>
     </header>
 
@@ -316,6 +408,16 @@ onBeforeUnmount(() => {
         <table class="table">
           <thead>
             <tr>
+              <th class="select-col">
+                <input
+                  type="checkbox"
+                  :checked="allPageSelected"
+                  :indeterminate.prop="somePageSelected && !allPageSelected"
+                  :disabled="!pageIds.length"
+                  aria-label="全选本页任务"
+                  @change="toggleSelectPage"
+                />
+              </th>
               <th>任务标题</th>
               <th>内容摘要</th>
               <th>状态</th>
@@ -323,6 +425,7 @@ onBeforeUnmount(() => {
               <th>标签</th>
               <th>归档时间</th>
               <th>创建时间</th>
+              <th class="ops-col">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -332,6 +435,14 @@ onBeforeUnmount(() => {
               class="task-row"
               @click="openDetail(task)"
             >
+              <td class="select-col" @click.stop>
+                <input
+                  type="checkbox"
+                  :checked="isSelected(task.ptId)"
+                  aria-label="选择任务"
+                  @change="toggleSelect(task)"
+                />
+              </td>
               <td class="title-cell">{{ task.title || '未命名任务' }}</td>
               <td class="content-cell">{{ truncate(task.content) }}</td>
               <td>{{ statusNameMap[task.ptStatusId] || '未设置' }}</td>
@@ -346,11 +457,14 @@ onBeforeUnmount(() => {
                 <span v-else class="muted">未设置</span>
               </td>
               <td>{{ tagNamesOf(task).join('、') || '未设置' }}</td>
-              <td>
+              <td class="nowrap">
                 {{ formatDateTime(archivedDisplay(task)) }}
                 <span v-if="!task.archivedTime" class="muted note">（更新时间兜底）</span>
               </td>
-              <td class="muted">{{ formatDateTime(task.createdTme) }}</td>
+              <td class="muted nowrap">{{ formatDateTime(task.createdTme) }}</td>
+              <td class="ops-col" @click.stop>
+                <button type="button" class="link-btn" @click="openRestore(task)">恢复</button>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -440,8 +554,37 @@ onBeforeUnmount(() => {
             </section>
           </div>
           <footer class="detail-footer">
+            <button type="button" class="btn ghost" @click="openRestore(selectedTask)">恢复</button>
             <button type="button" class="btn primary" @click="closeDetail">关闭</button>
           </footer>
+        </div>
+      </div>
+
+      <div v-if="restoreOpen" class="modal-mask restore-mask" @click.self="closeRestore">
+        <div class="restore-dialog" role="dialog" aria-modal="true" aria-label="恢复任务">
+          <div class="restore-title">恢复任务</div>
+          <div class="restore-text">
+            将
+            <strong>{{ restoreTasks.length > 1 ? `${restoreTasks.length} 个任务` : `「${restoreTasks[0]?.title || '未命名任务'}」` }}</strong>
+            恢复到以下状态，恢复后将重新出现在任务看板。
+          </div>
+          <label class="restore-label" for="restore-status">目标状态</label>
+          <select id="restore-status" v-model="restoreStatusId" class="filter-input restore-select">
+            <option v-for="status in restoreTargetStatuses" :key="status.ptStatusId" :value="status.ptStatusId">
+              {{ status.ptStatusName }}
+            </option>
+          </select>
+          <div class="restore-actions">
+            <button type="button" class="btn ghost" :disabled="restoring" @click="closeRestore">取消</button>
+            <button
+              type="button"
+              class="btn primary"
+              :disabled="restoring || !restoreStatusId"
+              @click="confirmRestore"
+            >
+              {{ restoring ? '恢复中…' : '确定恢复' }}
+            </button>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -474,6 +617,31 @@ onBeforeUnmount(() => {
 .page-message {
   font-size: 13px;
   color: #3b82f6;
+}
+
+.selection-tip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.link-btn {
+  padding: 0;
+  font-size: 13px;
+  color: #3b82f6;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.link-btn.muted {
+  color: #6b7280;
 }
 
 .result-count {
@@ -658,6 +826,7 @@ onBeforeUnmount(() => {
 
 .table {
   width: 100%;
+  min-width: 1120px;
   border-collapse: collapse;
   font-size: 14px;
 }
@@ -692,6 +861,21 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+.select-col {
+  width: 36px;
+  padding-right: 0;
+  text-align: center;
+}
+
+.select-col input {
+  cursor: pointer;
+}
+
+.ops-col {
+  white-space: nowrap;
+  width: 1%;
+}
+
 .content-cell {
   max-width: 320px;
   color: #4b5563;
@@ -699,6 +883,10 @@ onBeforeUnmount(() => {
 
 .muted {
   color: #9ca3af;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .note {
@@ -810,5 +998,57 @@ onBeforeUnmount(() => {
   border-top: 1px solid #f3f4f6;
   display: flex;
   justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 恢复任务弹框 */
+.restore-mask {
+  z-index: 3000;
+}
+
+.restore-dialog {
+  width: 400px;
+  max-width: calc(100vw - 32px);
+  padding: 20px;
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+}
+
+.restore-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 8px;
+}
+
+.restore-text {
+  font-size: 13px;
+  color: #6b7280;
+  line-height: 1.6;
+  margin-bottom: 16px;
+}
+
+.restore-text strong {
+  color: #111827;
+  font-weight: 600;
+}
+
+.restore-label {
+  display: block;
+  font-size: 12px;
+  color: #6b7280;
+  margin-bottom: 6px;
+}
+
+.restore-select {
+  width: 100%;
+}
+
+.restore-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
 }
 </style>

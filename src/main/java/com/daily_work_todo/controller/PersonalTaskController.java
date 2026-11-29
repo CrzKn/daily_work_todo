@@ -1,5 +1,6 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.dto.RestoreTaskRequest;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.entity.Prioritys;
@@ -16,6 +17,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -105,6 +107,43 @@ public class PersonalTaskController {
                     .update();
         }
         return ok;
+    }
+
+    /**
+     * 恢复已归档任务到指定状态，支持单条与批量恢复。
+     * 目标状态必须存在、未删除且非归档（非历史）状态，避免恢复后立即再次被自动归档。
+     * 恢复后清空归档时间，任务重新出现在任务看板。
+     */
+    @PutMapping("/restore")
+    public boolean restore(@RequestBody RestoreTaskRequest request) {
+        if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
+                || request.getPtStatusId() == null) {
+            return false;
+        }
+        PtStatus target = ptStatusService.getById(request.getPtStatusId());
+        if (target == null || Integer.valueOf(1).equals(target.getDeleteStatus())) {
+            return false;
+        }
+        if (Integer.valueOf(1).equals(target.getIsHistory()) || STATUS_ARCHIVED_ID.equals(target.getPtStatusId())) {
+            return false;
+        }
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        return personalTaskService.lambdaUpdate()
+                .in(PersonalTask::getPtId, ids)
+                // 仅恢复当前处于已归档状态的任务
+                .eq(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
+                .set(PersonalTask::getPtStatusId, target.getPtStatusId())
+                .set(PersonalTask::getArchivedTime, null)
+                .set(PersonalTask::getUpdatedTime, new Date())
+                .update();
     }
 
     private boolean isHistoryStatus(String statusId) {
