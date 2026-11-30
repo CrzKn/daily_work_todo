@@ -2,6 +2,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createCrudApi } from '../api/crud'
 import { periodicApi } from '../api/periodic'
+import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 import WarningConfirm from '../components/WarningConfirm.vue'
@@ -46,6 +47,39 @@ watch(keyword, (value) => {
     keywordEffective.value = (value || '').trim().toLowerCase()
   }, 300)
 })
+
+// 批量选择：看板卡片多选
+const selectedTaskIds = ref([])
+const selectedSet = computed(() => new Set(selectedTaskIds.value))
+function isSelected(id) { return selectedSet.value.has(id) }
+function toggleSelect(id) {
+  if (selectedSet.value.has(id)) {
+    selectedTaskIds.value = selectedTaskIds.value.filter((x) => x !== id)
+  } else {
+    selectedTaskIds.value = [...selectedTaskIds.value, id]
+  }
+}
+function clearSelection() { selectedTaskIds.value = [] }
+// 切换列内全选（可选）
+function toggleColumnSelect(column) {
+  const colIds = (column.tasks || []).map((t) => t.ptId)
+  const allSelected = colIds.every((id) => selectedSet.value.has(id))
+  if (allSelected) {
+    // 取消本列所有选中
+    selectedTaskIds.value = selectedTaskIds.value.filter((id) => !colIds.includes(id))
+  } else {
+    // 选中本列所有（去重）
+    selectedTaskIds.value = [...new Set([...selectedTaskIds.value, ...colIds])]
+  }
+}
+
+// 批量操作弹框
+const batchOpOpen = ref(false)
+const batchOpType = ref('') // 'status' | 'priority' | 'tag' | 'delete'
+const batchOpTarget = ref('') // 目标状态/优先级/标签 ID
+const batchOpTagMode = ref('replace') // replace | append | remove
+const batchSubmitting = ref(false)
+const batchDeleteConfirmOpen = ref(false)
 
 // 列内每页条数，滚动加载更多时按页追加
 const COLUMN_PAGE_SIZE = 20
@@ -441,6 +475,87 @@ async function confirmDelete() {
   }
 }
 
+// ========== 批量操作函数 ==========
+
+function openBatchOp(type) {
+  if (!selectedTaskIds.value.length) return
+  batchOpType.value = type
+  batchOpTarget.value = ''
+  batchOpTagMode.value = 'replace'
+  batchOpOpen.value = true
+}
+
+function closeBatchOp() {
+  batchOpOpen.value = false
+  batchOpType.value = ''
+  batchOpTarget.value = ''
+  batchOpTagMode.value = 'replace'
+}
+
+async function confirmBatchOp() {
+  if (!selectedTaskIds.value.length || batchSubmitting.value) return
+  const ids = [...selectedTaskIds.value]
+  batchSubmitting.value = true
+  try {
+    let ok = false
+    const n = ids.length
+    const typeLabel = { status: '状态', priority: '优先级', tag: '标签' }[batchOpType.value] || ''
+    let targetLabel = ''
+
+    if (batchOpType.value === 'status') {
+      if (!batchOpTarget.value) { showMessage('请选择目标状态'); return }
+      ok = await batchApi.updateStatus(ids, batchOpTarget.value)
+      targetLabel = statuses.value.find((s) => s.ptStatusId === batchOpTarget.value)?.ptStatusName || '目标状态'
+    } else if (batchOpType.value === 'priority') {
+      // 支持清除：空字符串 → null
+      ok = await batchApi.updatePriority(ids, batchOpTarget.value || null)
+      targetLabel = batchOpTarget.value
+        ? (priorities.value.find((p) => p.priorityId === batchOpTarget.value)?.priorityName || '目标优先级')
+        : '清除优先级'
+    } else if (batchOpType.value === 'tag') {
+      if (!batchOpTarget.value) { showMessage('请选择目标标签'); return }
+      ok = await batchApi.updateTag(ids, batchOpTarget.value, batchOpTagMode.value)
+      const tagName = tags.value.find((t) => t.tagId === batchOpTarget.value)?.tagName || '目标标签'
+      const modeLabel = { replace: '替换为', append: '追加', remove: '移除' }[batchOpTagMode.value] || ''
+      targetLabel = `${modeLabel}标签「${tagName}」`
+    }
+
+    if (!ok) throw new Error('后端返回失败')
+    closeBatchOp()
+    clearSelection()
+    showMessage(`已对 ${n} 个任务执行：${typeLabel} → ${targetLabel}`)
+    await reloadColumns()
+  } catch (e) {
+    showMessage(`批量操作失败：${e.message}`)
+  } finally {
+    batchSubmitting.value = false
+  }
+}
+
+function askBatchDelete() {
+  if (!selectedTaskIds.value.length) return
+  batchDeleteConfirmOpen.value = true
+}
+
+function cancelBatchDelete() {
+  batchDeleteConfirmOpen.value = false
+}
+
+async function confirmBatchDelete() {
+  const ids = [...selectedTaskIds.value]
+  const n = ids.length
+  batchDeleteConfirmOpen.value = false
+  try {
+    const ok = await batchApi.delete(ids)
+    if (!ok) throw new Error('后端返回失败')
+    clearSelection()
+    showMessage(`已删除 ${n} 个任务`)
+    await reloadColumns()
+  } catch (e) {
+    showMessage(`批量删除失败：${e.message}`)
+  }
+}
+
 function openCreate() {
   createForm.value = { title: '', content: '', tagId: '', priorityId: '', deadline: '' }
   refreshDeadlineMin()
@@ -646,6 +761,18 @@ onBeforeUnmount(() => {
       <span v-if="hasFilter" class="filter-tip">已筛选 {{ filteredTotal }} / {{ boardTotal }} 个任务</span>
     </div>
 
+    <!-- 批量操作工具栏：有选中任务时显示 -->
+    <div v-if="selectedTaskIds.length" class="batch-bar">
+      <span class="batch-count">已选 <strong>{{ selectedTaskIds.length }}</strong> 个任务</span>
+      <div class="batch-actions">
+        <button type="button" class="batch-btn" @click="openBatchOp('status')">批量改状态</button>
+        <button type="button" class="batch-btn" @click="openBatchOp('priority')">批量改优先级</button>
+        <button type="button" class="batch-btn" @click="openBatchOp('tag')">批量改标签</button>
+        <button type="button" class="batch-btn danger" @click="askBatchDelete">批量删除</button>
+        <button type="button" class="batch-btn ghost" @click="clearSelection">清空选择</button>
+      </div>
+    </div>
+
     <div ref="columnsRef" class="columns">
       <section
         v-for="column in columns"
@@ -675,12 +802,20 @@ onBeforeUnmount(() => {
             v-for="task in column.tasks"
             :key="task.ptId"
             class="card"
-            :class="{ dragging: draggedId === task.ptId, selected: selectedTaskId === task.ptId }"
+            :class="{ dragging: draggedId === task.ptId, selected: selectedTaskId === task.ptId, 'card-selected': isSelected(task.ptId) }"
             draggable="true"
             @click="openDetail(task)"
             @dragstart="onDragStart(task, $event)"
             @dragend="onDragEnd"
           >
+            <!-- 批量选择复选框 -->
+            <label class="card-checkbox" @click.stop>
+              <input
+                type="checkbox"
+                :checked="isSelected(task.ptId)"
+                @change="toggleSelect(task.ptId)"
+              />
+            </label>
             <div v-if="task.title" class="card-title">{{ task.title }}</div>
             <p v-if="task.content && !collapsed[column.id]" class="card-content">{{ truncate(task.content) }}</p>
             <div
@@ -813,6 +948,76 @@ onBeforeUnmount(() => {
     </div>
 
     <WarningConfirm v-model:open="warningOpen" :title="warningTitle" :message="warningMessage" />
+
+    <!-- 批量操作弹框 -->
+    <div v-if="batchOpOpen" class="modal-mask" @click.self="closeBatchOp">
+      <div class="batch-op-dialog" role="dialog" aria-modal="true" aria-label="批量操作">
+        <div class="batch-op-title">
+          {{ { status: '批量修改状态', priority: '批量修改优先级', tag: '批量修改标签' }[batchOpType] || '批量操作' }}
+        </div>
+        <div class="batch-op-subtitle">已选择 {{ selectedTaskIds.length }} 个任务</div>
+
+        <div class="batch-op-body">
+          <!-- 状态选择 -->
+          <template v-if="batchOpType === 'status'">
+            <label class="batch-op-label">目标状态</label>
+            <select v-model="batchOpTarget" class="form-input batch-op-select">
+              <option value="">请选择状态</option>
+              <option
+                v-for="s in statuses.filter((x) => x.isHistory !== 1 && x.ptStatusId !== ARCHIVED_STATUS_ID)"
+                :key="s.ptStatusId"
+                :value="s.ptStatusId"
+              >{{ s.ptStatusName }}</option>
+            </select>
+          </template>
+
+          <!-- 优先级选择 -->
+          <template v-if="batchOpType === 'priority'">
+            <label class="batch-op-label">目标优先级</label>
+            <select v-model="batchOpTarget" class="form-input batch-op-select">
+              <option value="">（清除优先级）</option>
+              <option v-for="p in priorities" :key="p.priorityId" :value="p.priorityId">{{ p.priorityName }}</option>
+            </select>
+          </template>
+
+          <!-- 标签选择 -->
+          <template v-if="batchOpType === 'tag'">
+            <label class="batch-op-label">目标标签</label>
+            <select v-model="batchOpTarget" class="form-input batch-op-select">
+              <option value="">请选择标签</option>
+              <option v-for="t in tags" :key="t.tagId" :value="t.tagId">{{ t.tagName }}</option>
+            </select>
+            <label class="batch-op-label">操作方式</label>
+            <select v-model="batchOpTagMode" class="form-input batch-op-select">
+              <option value="replace">替换现有标签</option>
+              <option value="append">追加到现有标签</option>
+              <option value="remove">从现有标签中移除</option>
+            </select>
+          </template>
+        </div>
+
+        <div class="batch-op-actions">
+          <button type="button" class="confirm-btn cancel" :disabled="batchSubmitting" @click="closeBatchOp">取消</button>
+          <button type="button" class="confirm-btn danger" :disabled="batchSubmitting" @click="confirmBatchOp">
+            {{ batchSubmitting ? '处理中…' : '确定' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 批量删除确认弹框 -->
+    <div v-if="batchDeleteConfirmOpen" class="modal-mask confirm-mask" @click.self="cancelBatchDelete">
+      <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-label="批量删除确认">
+        <div class="confirm-title">批量删除任务</div>
+        <div class="confirm-text">
+          确定删除选中的 <strong>{{ selectedTaskIds.length }}</strong> 个任务吗？删除后不可恢复。
+        </div>
+        <div class="confirm-actions">
+          <button type="button" class="confirm-btn cancel" @click="cancelBatchDelete">取消</button>
+          <button type="button" class="confirm-btn danger" @click="confirmBatchDelete">确定删除</button>
+        </div>
+      </div>
+    </div>
 
     <div v-if="showCreate" class="modal-mask" @mousedown.self="createMaskDown = true" @mouseup.self="onCreateMaskUp">
       <form class="detail-dialog" role="dialog" aria-modal="true" aria-label="新建任务" @submit.prevent="submitCreate" @mousedown="createMaskDown = false">
@@ -1466,5 +1671,149 @@ onBeforeUnmount(() => {
 .btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+/* ========== 批量操作样式 ========== */
+
+/* 批量操作工具栏 */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 16px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 8px;
+}
+
+.batch-count {
+  font-size: 13px;
+  color: #1e40af;
+}
+
+.batch-count strong {
+  font-size: 15px;
+  color: #1d4ed8;
+}
+
+.batch-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.batch-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+  color: #1d4ed8;
+  background: #ffffff;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.batch-btn:hover {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.batch-btn.danger {
+  color: #b91c1c;
+  border-color: #fecaca;
+}
+
+.batch-btn.danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
+.batch-btn.ghost {
+  color: #6b7280;
+  background: transparent;
+  border-color: #d1d5db;
+}
+
+.batch-btn.ghost:hover {
+  background: #f3f4f6;
+}
+
+/* 卡片复选框 */
+.card-checkbox {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  cursor: pointer;
+}
+
+.card:hover .card-checkbox,
+.card-selected .card-checkbox {
+  opacity: 1;
+}
+
+.card-checkbox input {
+  cursor: pointer;
+  width: 14px;
+  height: 14px;
+}
+
+.card.card-selected {
+  border-color: #3b82f6;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+  background: #eff6ff;
+}
+
+.card {
+  position: relative;
+}
+
+/* 批量操作弹框 */
+.batch-op-dialog {
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: #ffffff;
+  border-radius: 10px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  padding: 20px;
+  animation: dialogPop 0.18s ease-out;
+}
+
+.batch-op-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+  margin-bottom: 4px;
+}
+
+.batch-op-subtitle {
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 16px;
+}
+
+.batch-op-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.batch-op-label {
+  font-size: 13px;
+  color: #4b5563;
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+
+.batch-op-select {
+  width: 100%;
+}
+
+.batch-op-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
 }
 </style>

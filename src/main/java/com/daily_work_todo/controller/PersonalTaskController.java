@@ -1,5 +1,6 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.dto.BatchTaskRequest;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PersonalTaskQuery;
 import com.daily_work_todo.dto.RestoreTaskRequest;
@@ -151,6 +152,209 @@ public class PersonalTaskController {
                 .eq(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
                 .set(PersonalTask::getPtStatusId, target.getPtStatusId())
                 .set(PersonalTask::getArchivedTime, null)
+                .set(PersonalTask::getUpdatedTime, new Date())
+                .update();
+    }
+
+    /**
+     * 批量删除任务（物理删除，不可恢复）。
+     */
+    @DeleteMapping("/batch")
+    public boolean batchDelete(@RequestBody List<String> ptIds) {
+        if (ptIds == null || ptIds.isEmpty()) {
+            return false;
+        }
+        List<String> ids = ptIds.stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        return personalTaskService.removeByIds(ids);
+    }
+
+    /**
+     * 批量修改任务状态。
+     * 状态变更时维护归档时间：进入历史状态写入当前时间，离开历史状态置空。
+     */
+    @PutMapping("/batch/status")
+    public boolean batchUpdateStatus(@RequestBody BatchTaskRequest request) {
+        if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
+                || request.getPtStatusId() == null) {
+            return false;
+        }
+        PtStatus target = ptStatusService.getById(request.getPtStatusId());
+        if (target == null || Integer.valueOf(1).equals(target.getDeleteStatus())) {
+            throw new IllegalArgumentException("目标状态不存在或已删除");
+        }
+        // 不允许批量把状态改为历史/归档状态，避免批量归档后任务从看板消失
+        if (Integer.valueOf(1).equals(target.getIsHistory()) || STATUS_ARCHIVED_ID.equals(target.getPtStatusId())) {
+            throw new IllegalArgumentException("目标状态不能是历史或归档状态");
+        }
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        // 逐任务处理：需要根据旧状态决定归档时间的处理方式
+        List<PersonalTask> tasks = personalTaskService.listByIds(ids);
+        boolean allOk = true;
+        for (PersonalTask task : tasks) {
+            if (task.getPtStatusId() != null && task.getPtStatusId().equals(target.getPtStatusId())) {
+                // 状态未变，跳过
+                continue;
+            }
+            boolean newIsHistory = Integer.valueOf(1).equals(target.getIsHistory());
+            boolean oldIsHistory = task.getPtStatusId() != null && isHistoryStatus(task.getPtStatusId());
+            PersonalTask update = new PersonalTask();
+            update.setPtId(task.getPtId());
+            update.setPtStatusId(target.getPtStatusId());
+            update.setUpdatedTime(new Date());
+            if (newIsHistory && !oldIsHistory) {
+                // 首次进入历史状态：写入归档时间
+                update.setArchivedTime(new Date());
+            } else if (!newIsHistory && oldIsHistory) {
+                // 离开历史状态：置空归档时间
+                update.setArchivedTime(null);
+            }
+            // 历史状态之间流转：不设置 archivedTime，保留原值
+            boolean ok = personalTaskService.updateById(update);
+            if (!ok) allOk = false;
+        }
+        return allOk;
+    }
+
+    /**
+     * 批量修改任务优先级。priorityId 可传 null 表示清除优先级。
+     */
+    @PutMapping("/batch/priority")
+    public boolean batchUpdatePriority(@RequestBody BatchTaskRequest request) {
+        if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()) {
+            return false;
+        }
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        String priorityId = request.getPriorityId();
+        // 空字符串视为清除优先级
+        if (priorityId != null && priorityId.isEmpty()) priorityId = null;
+        return personalTaskService.lambdaUpdate()
+                .in(PersonalTask::getPtId, ids)
+                .set(PersonalTask::getPriorityId, priorityId)
+                .set(PersonalTask::getUpdatedTime, new Date())
+                .update();
+    }
+
+    /**
+     * 批量修改任务标签。
+     * tagMode: replace（整体替换）、append（追加，避免重复）、remove（移除）。
+     * 未传 tagMode 时默认为 replace。
+     */
+    @PutMapping("/batch/tag")
+    public boolean batchUpdateTag(@RequestBody BatchTaskRequest request) {
+        if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
+                || request.getTagId() == null) {
+            return false;
+        }
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        String targetTagId = request.getTagId().trim();
+        if (targetTagId.isEmpty()) {
+            return false;
+        }
+        String mode = request.getTagMode() == null ? "replace" : request.getTagMode().trim().toLowerCase();
+
+        // 验证标签存在
+        if (!"append".equals(mode) && !"remove".equals(mode) && !"replace".equals(mode)) {
+            mode = "replace";
+        }
+
+        // 逐任务处理标签字符串
+        List<PersonalTask> tasks = personalTaskService.listByIds(ids);
+        boolean allOk = true;
+        for (PersonalTask task : tasks) {
+            String newTagIdStr = computeNewTagId(task.getTagId(), targetTagId, mode);
+            boolean ok = personalTaskService.lambdaUpdate()
+                    .eq(PersonalTask::getPtId, task.getPtId())
+                    .set(PersonalTask::getTagId, newTagIdStr)
+                    .set(PersonalTask::getUpdatedTime, new Date())
+                    .update();
+            if (!ok) allOk = false;
+        }
+        return allOk;
+    }
+
+    /**
+     * 根据当前标签串、目标标签和操作模式计算新的标签串。
+     */
+    private String computeNewTagId(String currentTagIdStr, String targetTagId, String mode) {
+        List<String> current = java.util.Arrays.stream(currentTagIdStr == null ? new String[0] : currentTagIdStr.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toList());
+        if ("replace".equals(mode)) {
+            return targetTagId;
+        } else if ("remove".equals(mode)) {
+            List<String> remaining = new java.util.ArrayList<>();
+            for (String t : current) {
+                if (!t.equals(targetTagId)) remaining.add(t);
+            }
+            return String.join(",", remaining);
+        } else {
+            // append
+            for (String t : current) {
+                if (t.equals(targetTagId)) {
+                    // 已存在，返回原串不变（保持顺序）
+                    return currentTagIdStr == null || currentTagIdStr.isEmpty() ? targetTagId : currentTagIdStr;
+                }
+            }
+            // 不存在，追加到末尾
+            return (currentTagIdStr == null || currentTagIdStr.isEmpty())
+                    ? targetTagId
+                    : currentTagIdStr + "," + targetTagId;
+        }
+    }
+
+    /**
+     * 批量清空标签：将所有选中任务的 tagId 置为 null。
+     */
+    @PutMapping("/batch/tag/clear")
+    public boolean batchClearTag(@RequestBody BatchTaskRequest request) {
+        if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()) {
+            return false;
+        }
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        return personalTaskService.lambdaUpdate()
+                .in(PersonalTask::getPtId, ids)
+                .set(PersonalTask::getTagId, null)
                 .set(PersonalTask::getUpdatedTime, new Date())
                 .update();
     }

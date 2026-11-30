@@ -2,6 +2,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { createCrudApi } from '../api/crud'
 import { historyApi } from '../api/history'
+import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 
@@ -226,6 +227,73 @@ const restoreTasks = ref([])
 const restoreStatusId = ref('')
 const restoring = ref(false)
 
+// 批量修改优先级/标签弹框
+const batchEditOpen = ref(false)
+const batchEditType = ref('') // 'priority' | 'tag'
+const batchEditTarget = ref('')
+const batchEditTagMode = ref('replace')
+const batchEditing = ref(false)
+const batchDeleteConfirmOpen = ref(false)
+
+function openBatchEdit(type) {
+  if (!selectedIds.value.length) return
+  batchEditType.value = type
+  batchEditTarget.value = ''
+  batchEditTagMode.value = 'replace'
+  batchEditOpen.value = true
+}
+function closeBatchEdit() {
+  batchEditOpen.value = false
+  batchEditType.value = ''
+  batchEditTarget.value = ''
+  batchEditTagMode.value = 'replace'
+}
+async function confirmBatchEdit() {
+  if (!selectedIds.value.length || batchEditing.value) return
+  const ids = [...selectedIds.value]
+  batchEditing.value = true
+  try {
+    let ok = false
+    const n = ids.length
+    if (batchEditType.value === 'priority') {
+      ok = await batchApi.updatePriority(ids, batchEditTarget.value || null)
+    } else if (batchEditType.value === 'tag') {
+      if (!batchEditTarget.value) { showMessage('请选择目标标签'); return }
+      ok = await batchApi.updateTag(ids, batchEditTarget.value, batchEditTagMode.value)
+    }
+    if (!ok) throw new Error('后端返回失败')
+    closeBatchEdit()
+    clearSelection()
+    showMessage(`已对 ${n} 个任务执行批量${batchEditType.value === 'priority' ? '修改优先级' : '修改标签'}`)
+    await loadData()
+  } catch (e) {
+    showMessage(`批量操作失败：${e.message}`)
+  } finally {
+    batchEditing.value = false
+  }
+}
+function askBatchDelete() {
+  if (!selectedIds.value.length) return
+  batchDeleteConfirmOpen.value = true
+}
+function cancelBatchDelete() {
+  batchDeleteConfirmOpen.value = false
+}
+async function confirmBatchDelete() {
+  const ids = [...selectedIds.value]
+  const n = ids.length
+  batchDeleteConfirmOpen.value = false
+  try {
+    const ok = await batchApi.delete(ids)
+    if (!ok) throw new Error('后端返回失败')
+    clearSelection()
+    showMessage(`已删除 ${n} 个任务`)
+    await loadData()
+  } catch (e) {
+    showMessage(`批量删除失败：${e.message}`)
+  }
+}
+
 function openRestore(target) {
   const list = (Array.isArray(target) ? target : [target]).filter(Boolean)
   if (!list.length) return
@@ -334,6 +402,9 @@ onBeforeUnmount(() => {
       <span v-if="selectedIds.length" class="selection-tip">
         已选 {{ selectedIds.length }} 条
         <button type="button" class="link-btn" @click="openRestore(selectedTasks)">批量恢复</button>
+        <button type="button" class="link-btn" @click="openBatchEdit('priority')">批量改优先级</button>
+        <button type="button" class="link-btn" @click="openBatchEdit('tag')">批量改标签</button>
+        <button type="button" class="link-btn danger" @click="askBatchDelete">批量删除</button>
         <button type="button" class="link-btn muted" @click="clearSelection">清空选择</button>
       </span>
       <span class="result-count" v-if="!loading">共 {{ total }} 条</span>
@@ -610,6 +681,61 @@ onBeforeUnmount(() => {
           </div>
         </div>
       </div>
+
+      <!-- 批量修改优先级/标签弹框 -->
+      <div v-if="batchEditOpen" class="modal-mask restore-mask" @click.self="closeBatchEdit">
+        <div class="restore-dialog" role="dialog" aria-modal="true" aria-label="批量修改">
+          <div class="restore-title">
+            {{ batchEditType === 'priority' ? '批量修改优先级' : '批量修改标签' }}
+          </div>
+          <div class="restore-text">已选择 {{ selectedIds.length }} 个任务</div>
+
+          <template v-if="batchEditType === 'priority'">
+            <label class="restore-label">目标优先级</label>
+            <select v-model="batchEditTarget" class="filter-input restore-select">
+              <option value="">（清除优先级）</option>
+              <option v-for="p in priorities" :key="p.priorityId" :value="p.priorityId">{{ p.priorityName }}</option>
+            </select>
+          </template>
+
+          <template v-if="batchEditType === 'tag'">
+            <label class="restore-label">目标标签</label>
+            <select v-model="batchEditTarget" class="filter-input restore-select">
+              <option value="">请选择标签</option>
+              <option v-for="t in tags" :key="t.tagId" :value="t.tagId">{{ t.tagName }}</option>
+            </select>
+            <label class="restore-label">操作方式</label>
+            <select v-model="batchEditTagMode" class="filter-input restore-select">
+              <option value="replace">替换现有标签</option>
+              <option value="append">追加到现有标签</option>
+              <option value="remove">从现有标签中移除</option>
+            </select>
+          </template>
+
+          <div class="restore-actions">
+            <button type="button" class="btn ghost" :disabled="batchEditing" @click="closeBatchEdit">取消</button>
+            <button type="button" class="btn primary" :disabled="batchEditing" @click="confirmBatchEdit">
+              {{ batchEditing ? '处理中…' : '确定' }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 批量删除确认弹框 -->
+      <div v-if="batchDeleteConfirmOpen" class="modal-mask restore-mask" @click.self="cancelBatchDelete">
+        <div class="restore-dialog" role="alertdialog" aria-modal="true" aria-label="批量删除确认">
+          <div class="restore-title">批量删除任务</div>
+          <div class="restore-text">
+            确定删除选中的 <strong>{{ selectedIds.length }}</strong> 个任务吗？删除后不可恢复。
+          </div>
+          <div class="restore-actions">
+            <button type="button" class="btn ghost" @click="cancelBatchDelete">取消</button>
+            <button type="button" class="btn primary" style="background:#ef4444;border-color:#ef4444" @click="confirmBatchDelete">
+              确定删除
+            </button>
+          </div>
+        </div>
+      </div>
     </Teleport>
   </div>
 </template>
@@ -665,6 +791,15 @@ onBeforeUnmount(() => {
 
 .link-btn.muted {
   color: #6b7280;
+}
+
+.link-btn.danger {
+  color: #dc2626;
+}
+
+.link-btn.danger:hover {
+  color: #b91c1c;
+  text-decoration: underline;
 }
 
 .result-count {
