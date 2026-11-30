@@ -14,7 +14,9 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -33,6 +35,8 @@ public class PersonalTaskController {
     private static final String STATUS_DONE_ID = "status_done";
     /** 已归档状态id */
     private static final String STATUS_ARCHIVED_ID = "status_archived";
+    /** 列内手动排序的步长，留出插入空间 */
+    private static final int SORT_STEP = 1000;
 
     @Autowired
     private PersonalTaskService personalTaskService;
@@ -82,6 +86,7 @@ public class PersonalTaskController {
     public boolean updateById(@RequestBody PersonalTask personalTask) {
         personalTask.setUpdatedTime(new Date());
         String clearArchivedForId = null;
+        String clearSortForId = null;
         boolean clearDeadline = Boolean.TRUE.equals(personalTask.getClearDeadline());
         // 方案A：仅当本次提交携带了新的截止日期（非空、非清除操作）时才校验必须晚于当前时间；
         // 未改动截止日期时（deadlineTime 为 null 且非清除）保留原值，即使原值已过期也不阻断编辑。
@@ -101,6 +106,10 @@ public class PersonalTaskController {
                     clearArchivedForId = personalTask.getPtId();
                 }
                 // 历史状态之间流转：不设置 archivedTime，updateById 忽略 null 以保留原值
+                // 跨列移动只改变状态，不继承或生成手动排序位置，按目标列现有规则重新归位
+                if (old.getSortOrder() != null || personalTask.getSortOrder() != null) {
+                    clearSortForId = personalTask.getPtId();
+                }
             }
         }
         boolean ok = personalTaskService.updateById(personalTask);
@@ -110,6 +119,12 @@ public class PersonalTaskController {
                     .set(PersonalTask::getArchivedTime, null)
                     .update();
         }
+        if (ok && clearSortForId != null) {
+            personalTaskService.lambdaUpdate()
+                    .eq(PersonalTask::getPtId, clearSortForId)
+                    .set(PersonalTask::getSortOrder, null)
+                    .update();
+        }
         if (ok && clearDeadline) {
             personalTaskService.lambdaUpdate()
                     .eq(PersonalTask::getPtId, personalTask.getPtId())
@@ -117,6 +132,50 @@ public class PersonalTaskController {
                     .update();
         }
         return ok;
+    }
+
+    /**
+     * 列内手动排序：按 ptIds 的先后顺序重写该状态列内任务的排序值（从 1000 起按 1000 递增）。
+     * 未出现在 ptIds 中的任务（如未加载的分页数据）保持原排序值，排在手动排序之后。
+     * 仅对当前仍处于该状态的任务生效，避免拖拽期间状态被其他操作修改造成串列。
+     */
+    @PutMapping("/sort")
+    public boolean sortWithinColumn(@RequestBody BatchTaskRequest request) {
+        if (request == null || request.getPtStatusId() == null
+                || request.getPtIds() == null || request.getPtIds().isEmpty()) {
+            return false;
+        }
+        String statusId = request.getPtStatusId();
+        List<String> ids = request.getPtIds().stream()
+                .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
+        if (ids.isEmpty()) {
+            return false;
+        }
+        Map<String, PersonalTask> taskMap = new HashMap<>();
+        for (PersonalTask task : personalTaskService.listByIds(ids)) {
+            taskMap.put(task.getPtId(), task);
+        }
+        int order = SORT_STEP;
+        boolean allOk = true;
+        for (String id : ids) {
+            PersonalTask task = taskMap.get(id);
+            // 只重排仍在该列的任务；顺序未变化时跳过写库
+            if (task != null && statusId.equals(task.getPtStatusId())
+                    && (task.getSortOrder() == null || task.getSortOrder() != order)) {
+                boolean ok = personalTaskService.lambdaUpdate()
+                        .eq(PersonalTask::getPtId, id)
+                        .eq(PersonalTask::getPtStatusId, statusId)
+                        .set(PersonalTask::getSortOrder, order)
+                        .update();
+                if (!ok) allOk = false;
+            }
+            order += SORT_STEP;
+        }
+        return allOk;
     }
 
     /**
@@ -226,6 +285,13 @@ public class PersonalTaskController {
             }
             // 历史状态之间流转：不设置 archivedTime，保留原值
             boolean ok = personalTaskService.updateById(update);
+            if (ok && task.getSortOrder() != null) {
+                // 跨列移动不保留原手动排序位置，按目标列现有规则重新归位
+                personalTaskService.lambdaUpdate()
+                        .eq(PersonalTask::getPtId, task.getPtId())
+                        .set(PersonalTask::getSortOrder, null)
+                        .update();
+            }
             if (!ok) allOk = false;
         }
         return allOk;

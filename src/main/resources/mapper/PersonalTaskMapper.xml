@@ -14,11 +14,12 @@
         <result property="title" column="title" jdbcType="VARCHAR"/>
         <result property="deadlineTime" column="deadline_time" jdbcType="TIMESTAMP"/>
         <result property="archivedTime" column="archived_time" jdbcType="TIMESTAMP"/>
+        <result property="sortOrder" column="sort_order" jdbcType="INTEGER"/>
     </resultMap>
 
     <!-- 通用查询结果列 -->
     <sql id="Base_Column_List">
-        pt_id, title, content, tag_id, created_tme, updated_time, priority_id, pt_status_id, deadline_time, archived_time
+        pt_id, title, content, tag_id, created_tme, updated_time, priority_id, pt_status_id, deadline_time, archived_time, sort_order
     </sql>
 
     <!-- 关键字 / 优先级 / 标签筛选，看板与已归档列表共用 -->
@@ -90,11 +91,13 @@
 
     <select id="selectBoardTasks" resultMap="BaseResultMap">
         SELECT t.pt_id, t.title, t.content, t.tag_id, t.created_tme, t.updated_time,
-               t.priority_id, t.pt_status_id, t.deadline_time, t.archived_time
+               t.priority_id, t.pt_status_id, t.deadline_time, t.archived_time, t.sort_order
         FROM personal_task t
         LEFT JOIN prioritys p ON p.priority_id = t.priority_id
         <include refid="Board_Conditions"/>
-        ORDER BY COALESCE(p.priority_order, 2147483647) ASC,
+        ORDER BY (t.sort_order IS NULL) ASC,
+                 t.sort_order ASC,
+                 COALESCE(p.priority_order, 2147483647) ASC,
                  t.created_tme DESC,
                  t.updated_time DESC,
                  t.pt_id ASC

@@ -42,6 +42,8 @@ public class PersonalTask implements Serializable {
     private String ptStatusId;
 //任务截止日期
     private Date deadlineTime;
+//列内手动排序值，越小越靠前；为空表示未手动排序，按默认规则（优先级+时间）展示
+    private Integer sortOrder;
 //归档时间，进入历史状态时写入，离开历史状态时清空，可空
     private Date archivedTime;
 //清除截止日期的提交标记，仅用于编辑时区分「未传」与「清空」，不落库

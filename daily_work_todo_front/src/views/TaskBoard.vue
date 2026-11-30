@@ -1,6 +1,6 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-import { createCrudApi } from '../api/crud'
+import { createCrudApi, request } from '../api/crud'
 import { periodicApi } from '../api/periodic'
 import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
@@ -21,6 +21,10 @@ const columnState = reactive({})
 const boardTotal = ref(0)
 const draggedId = ref('')
 const dragOverId = ref('')
+// 拖拽来源列、卡片级插入位置：同列拖拽表示手动排序，跨列表示状态变更
+const dragSourceColumnKey = ref('')
+const dropTargetId = ref('')
+const dropAfter = ref(false)
 const columnsRef = ref(null)
 const selectedTaskId = ref('')
 const selectedTask = ref(null)
@@ -605,15 +609,24 @@ function onKeydown(e) {
   }
 }
 
-function onDragStart(task, event) {
+function onDragStart(task, column, event) {
   draggedId.value = task.ptId
+  dragSourceColumnKey.value = column.key
   event.dataTransfer.effectAllowed = 'move'
   event.dataTransfer.setData('text/plain', task.ptId)
 }
 
 function onDragEnd() {
+  resetDragState()
+}
+
+// 清空拖拽状态，跨列移动与列内排序共用
+function resetDragState() {
   draggedId.value = ''
   dragOverId.value = ''
+  dragSourceColumnKey.value = ''
+  dropTargetId.value = ''
+  dropAfter.value = false
   stopDragScroll()
 }
 
@@ -659,18 +672,72 @@ function stopDragScroll() {
 }
 
 function onDragOver(column) {
-  if (column.id) dragOverId.value = column.id
+  // 同列拖拽用于手动排序，不做整列高亮
+  if (!column.id || dragSourceColumnKey.value === column.key) return
+  dragOverId.value = column.id
+  dropTargetId.value = ''
+  dropAfter.value = false
 }
 
 function onDragLeave(column) {
   if (dragOverId.value === column.id) dragOverId.value = ''
 }
 
+// 拖拽进入卡片：同列显示插入位置指示线，跨列高亮目标列
+function onCardDragOver(column, task, event) {
+  if (!draggedId.value || draggedId.value === task.ptId) return
+  if (!column.id || dragSourceColumnKey.value !== column.key) {
+    dragOverId.value = column.id
+    dropTargetId.value = ''
+    dropAfter.value = false
+    return
+  }
+  const rect = event.currentTarget.getBoundingClientRect()
+  dragOverId.value = ''
+  dropTargetId.value = task.ptId
+  dropAfter.value = event.clientY > rect.top + rect.height / 2
+}
+
+function onCardDragLeave(task, event) {
+  // 在卡片内部元素间移动时不清除指示线
+  if (event && event.currentTarget && event.relatedTarget
+    && event.currentTarget.contains(event.relatedTarget)) {
+    return
+  }
+  if (dropTargetId.value === task.ptId) {
+    dropTargetId.value = ''
+    dropAfter.value = false
+  }
+}
+
+// 拖到卡片上：跨列仅修改状态并清除手动排序位置，同列为手动排序
+async function onCardDrop(column, task) {
+  const taskId = draggedId.value
+  if (!taskId) {
+    resetDragState()
+    return
+  }
+  if (!column.id || dragSourceColumnKey.value !== column.key) {
+    await moveTaskToColumn(taskId, column)
+    return
+  }
+  const after = dropAfter.value
+  resetDragState()
+  await reorderColumnTask(column, taskId, task.ptId, after)
+}
+
+// 拖到列空白处：跨列时修改状态并按目标列现有规则归位，同列不做处理
 async function onDrop(column) {
   const taskId = draggedId.value
-  draggedId.value = ''
-  dragOverId.value = ''
-  stopDragScroll()
+  if (!taskId || !column.id) {
+    resetDragState()
+    return
+  }
+  await moveTaskToColumn(taskId, column)
+}
+
+async function moveTaskToColumn(taskId, column) {
+  resetDragState()
   if (!taskId || !column.id) return
 
   const sourceKey = Object.keys(columnState).find((key) =>
@@ -693,6 +760,34 @@ async function onDrop(column) {
     ])
   } catch (e) {
     showMessage(`移动失败：${e.message}`)
+  }
+}
+
+// 列内手动排序：先本地重排，再按列内当前顺序提交排序值，失败时回滚为服务端顺序
+async function reorderColumnTask(column, taskId, targetTaskId, after) {
+  const state = columnState[column.key]
+  if (!state || taskId === targetTaskId) return
+  const records = [...(state.records || [])]
+  const fromIndex = records.findIndex((item) => item.ptId === taskId)
+  if (fromIndex < 0) return
+  const [moved] = records.splice(fromIndex, 1)
+  let toIndex = records.findIndex((item) => item.ptId === targetTaskId)
+  if (toIndex < 0) toIndex = records.length
+  if (after) toIndex += 1
+  // 落点未变化时不提交
+  if (toIndex === fromIndex) return
+  records.splice(toIndex, 0, moved)
+  state.records = records
+  try {
+    const ok = await request('/personalTask/sort', {
+      method: 'PUT',
+      body: JSON.stringify({ ptStatusId: column.id, ptIds: records.map((item) => item.ptId) }),
+    })
+    if (!ok) throw new Error('后端返回失败')
+    showMessage('已调整列内顺序')
+  } catch (e) {
+    showMessage(`排序失败：${e.message}`)
+    await loadColumn(column.key, 1, false)
   }
 }
 
@@ -802,11 +897,20 @@ onBeforeUnmount(() => {
             v-for="task in column.tasks"
             :key="task.ptId"
             class="card"
-            :class="{ dragging: draggedId === task.ptId, selected: selectedTaskId === task.ptId, 'card-selected': isSelected(task.ptId) }"
+            :class="{
+              dragging: draggedId === task.ptId,
+              selected: selectedTaskId === task.ptId,
+              'card-selected': isSelected(task.ptId),
+              'insert-before': dropTargetId === task.ptId && !dropAfter,
+              'insert-after': dropTargetId === task.ptId && dropAfter,
+            }"
             draggable="true"
             @click="openDetail(task)"
-            @dragstart="onDragStart(task, $event)"
+            @dragstart="onDragStart(task, column, $event)"
             @dragend="onDragEnd"
+            @dragover.prevent.stop="onCardDragOver(column, task, $event)"
+            @dragleave.stop="onCardDragLeave(task, $event)"
+            @drop.prevent.stop="onCardDrop(column, task)"
           >
             <!-- 批量选择复选框 -->
             <label class="card-checkbox" @click.stop>
@@ -1270,6 +1374,27 @@ onBeforeUnmount(() => {
 
 .card.dragging {
   opacity: 0.5;
+}
+
+/* 列内手动排序的插入位置指示线 */
+.card.insert-before::before,
+.card.insert-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  background: #3b82f6;
+  border-radius: 1px;
+  pointer-events: none;
+}
+
+.card.insert-before::before {
+  top: -5px;
+}
+
+.card.insert-after::after {
+  bottom: -5px;
 }
 
 .card-title {
