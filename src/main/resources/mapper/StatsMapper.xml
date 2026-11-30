@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.daily_work_todo.mapper.StatsMapper">
+
+    <!-- 时间范围条件：左闭右开，结束日期含当天，与已归档列表的区间口径一致 -->
+    <sql id="Created_Range">
+        AND t.created_tme &gt;= #{start}
+        AND t.created_tme &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+    </sql>
+
+    <!-- 完成口径：与新增同口径，只统计区间内新建且在区间内完成的任务，保证完成率不超过 100% -->
+    <sql id="Completed_Range">
+        AND t.archived_time IS NOT NULL
+        AND t.archived_time &gt;= #{start}
+        AND t.archived_time &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+    </sql>
+
+    <select id="countCreatedTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        <where>
+            <include refid="Created_Range"/>
+        </where>
+    </select>
+
+    <select id="countCompletedTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        <where>
+            <include refid="Completed_Range"/>
+            <include refid="Created_Range"/>
+        </where>
+    </select>
+
+    <!-- 未进入历史状态（含无状态）且已过截止时间的任务 -->
+    <select id="countOverdueTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        WHERE t.deadline_time IS NOT NULL
+          AND t.deadline_time &lt; NOW()
+          AND (t.pt_status_id IS NULL OR t.pt_status_id NOT IN (
+              SELECT s.pt_status_id FROM pt_status s WHERE s.is_history = 1
+          ))
+    </select>
+
+    <select id="countUncategorizedTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        WHERE (t.pt_status_id IS NULL OR t.pt_status_id NOT IN (
+            SELECT s.pt_status_id FROM pt_status s WHERE s.delete_status = 0
+        ))
+        <include refid="Created_Range"/>
+    </select>
+
+    <select id="countUntaggedTasks" resultType="long">
+        SELECT COUNT(*)
+        FROM personal_task t
+        WHERE NOT EXISTS (
+            SELECT 1 FROM tags g WHERE FIND_IN_SET(g.tag_id, t.tag_id) &gt; 0
+        )
+        <include refid="Created_Range"/>
+    </select>
+
+    <!-- 以状态表为主表左连接，保证无任务的状态也返回 0 -->
+    <select id="selectStatusDistribution" resultType="com.daily_work_todo.dto.StatsNameCount">
+        SELECT s.pt_status_name AS name, COUNT(t.pt_id) AS value
+        FROM pt_status s
+        LEFT JOIN personal_task t
+               ON t.pt_status_id = s.pt_status_id
+              AND t.created_tme &gt;= #{start}
+              AND t.created_tme &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+        WHERE s.delete_status = 0
+        GROUP BY s.pt_status_id, s.pt_status_name, s.pt_status_order
+        ORDER BY s.pt_status_order ASC, s.pt_status_name ASC
+    </select>
+
+    <select id="selectCreatedDaily" resultType="com.daily_work_todo.dto.StatsDailyCount">
+        SELECT DATE_FORMAT(t.created_tme, '%Y-%m-%d') AS date, COUNT(*) AS value
+        FROM personal_task t
+        WHERE t.created_tme &gt;= #{start}
+          AND t.created_tme &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+        GROUP BY DATE_FORMAT(t.created_tme, '%Y-%m-%d')
+        ORDER BY 1 ASC
+    </select>
+
+    <select id="selectCompletedDaily" resultType="com.daily_work_todo.dto.StatsDailyCount">
+        SELECT DATE_FORMAT(t.archived_time, '%Y-%m-%d') AS date, COUNT(*) AS value
+        FROM personal_task t
+        WHERE t.archived_time &gt;= #{start}
+          AND t.archived_time &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+          AND t.created_tme &gt;= #{start}
+          AND t.created_tme &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+        GROUP BY DATE_FORMAT(t.archived_time, '%Y-%m-%d')
+        ORDER BY 1 ASC
+    </select>
+
+    <!-- tag_id 为逗号分隔的多标签，用 FIND_IN_SET 拆开分别计数 -->
+    <select id="selectTagDistribution" resultType="com.daily_work_todo.dto.StatsNameCount">
+        SELECT g.tag_name AS name, COUNT(*) AS value
+        FROM personal_task t
+        JOIN tags g ON FIND_IN_SET(g.tag_id, t.tag_id) &gt; 0
+        WHERE t.created_tme &gt;= #{start}
+          AND t.created_tme &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+        GROUP BY g.tag_id, g.tag_name
+        ORDER BY value DESC, g.tag_name ASC
+        LIMIT 10
+    </select>
+
+</mapper>

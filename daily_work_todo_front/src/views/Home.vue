@@ -1,20 +1,25 @@
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, defineAsyncComponent } from 'vue'
 import TaskBoard from './TaskBoard.vue'
 import PeriodicTaskManage from './PeriodicTaskManage.vue'
 import HistoryTaskView from './HistoryTaskView.vue'
 import SettingsView from './SettingsView.vue'
 
+// 统计页依赖 ECharts，按需异步加载，避免首屏加载图表库
+const StatsView = defineAsyncComponent(() => import('./StatsView.vue'))
+
 const modules = [
   { id: 'board', name: '任务看板' },
   { id: 'periodic', name: '周期任务' },
   { id: 'history', name: '已归档任务' },
+  { id: 'stats', name: '统计' },
 ]
 
 const moduleComponents = {
   board: TaskBoard,
   periodic: PeriodicTaskManage,
   history: HistoryTaskView,
+  stats: StatsView,
   settings: SettingsView,
 }
 
