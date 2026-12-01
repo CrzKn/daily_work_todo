@@ -7,6 +7,7 @@ import com.daily_work_todo.entity.PeriodicTask;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.mapper.PeriodicTaskMapper;
+import com.daily_work_todo.service.NotificationService;
 import com.daily_work_todo.service.PeriodicTaskService;
 import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PtStatusService;
@@ -41,6 +42,9 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
 
     @Autowired
     private PtStatusService ptStatusService;
+
+    @Autowired
+    private NotificationService notificationService;
 
     @Override
     public PageResult<PeriodicTask> pageRules(PeriodicTaskQuery query) {
@@ -213,6 +217,9 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
 
             rule.setLastGenerateTaskId(task.getPtId());
             rule.setLastFailDate(null);
+            notifyQuietly(NotificationService.TYPE_PERIODIC_SUCCESS, "周期任务已生成",
+                    "规则「" + taskTitle(rule) + "」已生成 " + planDate + " 的任务",
+                    NotificationService.TYPE_PERIODIC_SUCCESS + ":" + rule.getPeriodicTaskId() + ":" + planDate);
             return true;
         } catch (Exception e) {
             log.error("周期任务生成失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), planDate, e);
@@ -222,8 +229,26 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
                     .set(PeriodicTask::getUpdatedTime, new Date())
                     .update();
             rule.setLastFailDate(planDate);
+            notifyQuietly(NotificationService.TYPE_PERIODIC_FAIL, "周期任务生成失败",
+                    "规则「" + taskTitle(rule) + "」在 " + planDate + " 生成任务失败，请检查后重试",
+                    NotificationService.TYPE_PERIODIC_FAIL + ":" + rule.getPeriodicTaskId() + ":" + planDate);
             return false;
         }
+    }
+
+    /**
+     * 发送站内通知；通知写入失败不影响任务生成结果
+     */
+    private void notifyQuietly(String type, String title, String content, String bizKey) {
+        try {
+            notificationService.createIfAbsent(type, title, content, bizKey);
+        } catch (Exception e) {
+            log.warn("写入站内通知失败，业务键：{}", bizKey, e);
+        }
+    }
+
+    private String taskTitle(PeriodicTask rule) {
+        return rule.getTitle() == null || rule.getTitle().isEmpty() ? "未命名规则" : rule.getTitle();
     }
 
     private boolean isEnabled(PeriodicTask rule) {

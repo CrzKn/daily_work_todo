@@ -4,6 +4,7 @@ import TaskBoard from './TaskBoard.vue'
 import PeriodicTaskManage from './PeriodicTaskManage.vue'
 import HistoryTaskView from './HistoryTaskView.vue'
 import SettingsView from './SettingsView.vue'
+import NotificationCenter from '../components/NotificationCenter.vue'
 
 // 统计页依赖 ECharts，按需异步加载，避免首屏加载图表库
 const StatsView = defineAsyncComponent(() => import('./StatsView.vue'))
@@ -73,6 +74,7 @@ onBeforeUnmount(() => {
       </nav>
 
       <div class="sidebar-footer">
+        <NotificationCenter />
         <button
           type="button"
           class="settings-btn"
