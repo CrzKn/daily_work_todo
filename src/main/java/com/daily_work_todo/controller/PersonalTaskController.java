@@ -18,7 +18,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -51,9 +50,8 @@ public class PersonalTaskController {
     public boolean save(@RequestBody PersonalTask personalTask) {
         // 新建任务若设置了截止日期，必须严格晚于当前时间
         validateFutureDeadline(personalTask.getDeadlineTime());
-        // 创建时间为当前时间，新建时不设置更新时间
+        // 创建时间为当前时间，新建时不设置更新时间；主键由 MyBatis-Plus ASSIGN_UUID 自动生成
         personalTask.setCreatedTme(new Date());
-        personalTask.setPtId(UUID.randomUUID().toString());
         // 默认状态为排序字段最小的任务状态
         PtStatus firstStatus = ptStatusService.lambdaQuery()
                 .orderByAsc(PtStatus::getPtStatusOrder)

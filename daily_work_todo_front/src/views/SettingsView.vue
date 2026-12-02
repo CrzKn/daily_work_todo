@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import TagManage from './TagManage.vue'
 import StatusManage from './StatusManage.vue'
 import PriorityManage from './PriorityManage.vue'
+import DataManage from './DataManage.vue'
 
 const sections = [
   {
@@ -20,12 +21,18 @@ const sections = [
     name: '任务优先级管理',
     icon: 'M6 20V10M12 20V4M18 20v-6',
   },
+  {
+    id: 'data',
+    name: '数据导入导出',
+    icon: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
+  },
 ]
 
 const sectionComponents = {
   tag: TagManage,
   status: StatusManage,
   priority: PriorityManage,
+  data: DataManage,
 }
 
 // 子页面记录在 hash 中（如 #/settings/status），刷新后仍停留在原页面
