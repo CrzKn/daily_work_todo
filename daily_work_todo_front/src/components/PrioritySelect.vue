@@ -144,10 +144,10 @@ onBeforeUnmount(() => {
   padding: 8px 10px;
   font-size: 14px;
   font-family: inherit;
-  color: #111827;
+  color: var(--text-primary);
   text-align: left;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   cursor: pointer;
@@ -156,8 +156,8 @@ onBeforeUnmount(() => {
 
 .priority-trigger:focus,
 .priority-select.open .priority-trigger {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  border-color: var(--accent);
+  box-shadow: var(--ring-accent);
 }
 
 .priority-trigger-text {
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
-  border-top: 5px solid #9ca3af;
+  border-top: 5px solid var(--border-stronger);
   transition: transform 0.15s;
 }
 
@@ -195,10 +195,10 @@ onBeforeUnmount(() => {
   max-height: 220px;
   overflow-y: auto;
   padding: 6px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-pop);
   animation: priorityFadeIn 0.12s ease-out;
 }
 
@@ -221,11 +221,11 @@ onBeforeUnmount(() => {
 }
 
 .priority-option:hover {
-  background: #f3f4f6;
+  background: var(--bg-muted);
 }
 
 .priority-option.active {
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .priority-chip {
@@ -234,10 +234,12 @@ onBeforeUnmount(() => {
   line-height: 18px;
   border-radius: 10px;
   white-space: nowrap;
+  /* 胶囊背景恒为浅色 hsl 底色，文字固定深色保证深浅主题下均可读 */
+  color: #111827;
 }
 
 .priority-empty {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 </style>

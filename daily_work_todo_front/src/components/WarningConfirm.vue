@@ -60,7 +60,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--mask);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -70,9 +70,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .warning-dialog {
   width: 360px;
   max-width: calc(100vw - 32px);
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   padding: 22px 20px 18px;
   display: flex;
   gap: 14px;
@@ -85,8 +85,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #fef3c7;
-  color: #d97706;
+  background: var(--warning-soft);
+  color: var(--warning-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -100,13 +100,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .warning-title {
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   margin-bottom: 6px;
 }
 
 .warning-text {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
   line-height: 1.6;
 }
 
@@ -120,14 +120,14 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   font-size: 13px;
   border-radius: 6px;
   border: none;
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .confirm-btn.primary:hover {
-  background: #2563eb;
+  background: var(--accent-strong);
 }
 
 @keyframes dialogPop {

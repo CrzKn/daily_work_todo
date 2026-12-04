@@ -297,14 +297,14 @@ onMounted(loadList)
 .page-title {
   margin: 0;
   font-size: 20px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .panel {
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 8px;
   padding: 20px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-panel);
 }
 
 .panel-title {
@@ -313,13 +313,13 @@ onMounted(loadList)
   gap: 12px;
   font-size: 14px;
   font-weight: 600;
-  color: #374151;
+  color: var(--text-secondary);
   margin-bottom: 16px;
 }
 
 .loading {
   font-weight: 400;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .message {
@@ -328,11 +328,11 @@ onMounted(loadList)
 }
 
 .message.success {
-  color: #16a34a;
+  color: var(--success-text);
 }
 
 .message.error {
-  color: #dc2626;
+  color: var(--error-text);
 }
 
 .form {
@@ -351,11 +351,11 @@ onMounted(loadList)
 
 .field-label {
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
 }
 
 .required {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .field-input,
@@ -363,7 +363,9 @@ onMounted(loadList)
   height: 34px;
   padding: 0 10px;
   font-size: 14px;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   transition: border-color 0.2s;
@@ -372,7 +374,7 @@ onMounted(loadList)
 
 .field-input:focus,
 .row-input:focus {
-  border-color: #3b82f6;
+  border-color: var(--accent);
 }
 
 .row-input {
@@ -390,32 +392,32 @@ onMounted(loadList)
   height: 34px;
   padding: 0 16px;
   font-size: 14px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: #ffffff;
-  color: #374151;
+  background: var(--bg-card);
+  color: var(--text-secondary);
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .btn:hover {
-  border-color: #9ca3af;
-  background: #f9fafb;
+  border-color: var(--border-stronger);
+  background: var(--bg-subtle);
 }
 
 .btn.primary {
-  background: #3b82f6;
-  border-color: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
 }
 
 .btn.primary:hover {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .btn.ghost {
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .table-wrap {
@@ -432,22 +434,22 @@ onMounted(loadList)
 .table td {
   padding: 10px 12px;
   text-align: left;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--border-weak);
 }
 
 .table th {
-  background: #f9fafb;
-  color: #4b5563;
+  background: var(--bg-subtle);
+  color: var(--text-regular);
   font-weight: 600;
   white-space: nowrap;
 }
 
 .table tbody tr:hover {
-  background: #f9fafb;
+  background: var(--bg-subtle);
 }
 
 .id-cell {
-  color: #6b7280;
+  color: var(--text-muted);
   font-family: Consolas, monospace;
   font-size: 12px;
 }
@@ -475,7 +477,7 @@ onMounted(loadList)
   font-size: 13px;
   border: none;
   background: none;
-  color: #6b7280;
+  color: var(--text-muted);
   cursor: pointer;
 }
 
@@ -484,16 +486,16 @@ onMounted(loadList)
 }
 
 .link.primary {
-  color: #3b82f6;
+  color: var(--accent);
 }
 
 .link.danger {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .empty {
   text-align: center;
-  color: #9ca3af;
+  color: var(--text-faint);
   padding: 24px 0;
 }
 
@@ -517,7 +519,7 @@ onMounted(loadList)
   position: relative;
   width: 38px;
   height: 20px;
-  background: #d1d5db;
+  background: var(--border-strong);
   border-radius: 999px;
   transition: background 0.2s;
 }
@@ -532,11 +534,11 @@ onMounted(loadList)
   background: #ffffff;
   border-radius: 50%;
   transition: transform 0.2s;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-switch-knob);
 }
 
 .switch input:checked + .switch-slider {
-  background: #3b82f6;
+  background: var(--accent);
 }
 
 .switch input:checked + .switch-slider::after {
@@ -545,7 +547,7 @@ onMounted(loadList)
 
 .switch-text {
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
 }
 
 .switch-badge {
@@ -553,13 +555,13 @@ onMounted(loadList)
   padding: 2px 10px;
   font-size: 12px;
   border-radius: 999px;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--text-muted);
+  background: var(--bg-muted);
 }
 
 .switch-badge.on {
-  color: #1d4ed8;
-  background: #dbeafe;
+  color: var(--accent-text);
+  background: var(--accent-soft-strong);
 }
 
 .tip {
@@ -571,8 +573,8 @@ onMounted(loadList)
   margin-left: 6px;
   font-size: 11px;
   font-weight: 700;
-  color: #6b7280;
-  background: #e5e7eb;
+  color: var(--text-muted);
+  background: var(--border);
   border-radius: 50%;
   cursor: help;
   vertical-align: middle;
@@ -582,8 +584,8 @@ onMounted(loadList)
 
 .tip:hover,
 .tip:focus {
-  color: #111827;
-  background: #d1d5db;
+  color: var(--text-primary);
+  background: var(--border-strong);
 }
 
 .tip::after {
@@ -597,10 +599,10 @@ onMounted(loadList)
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;
-  color: #ffffff;
-  background: #1f2937;
+  color: var(--tooltip-text);
+  background: var(--tooltip-bg);
   border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-tooltip);
   white-space: pre-wrap;
   z-index: 1000;
   opacity: 0;
@@ -615,7 +617,7 @@ onMounted(loadList)
   top: calc(100% + 2px);
   transform: translateX(-50%);
   border: 4px solid transparent;
-  border-bottom-color: #1f2937;
+  border-bottom-color: var(--tooltip-bg);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
@@ -632,7 +634,7 @@ onMounted(loadList)
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--mask);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -642,10 +644,10 @@ onMounted(loadList)
 .modal-box {
   width: 320px;
   padding: 28px 24px 20px;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
   text-align: center;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   animation: modalPop 0.18s ease-out;
 }
 
@@ -665,8 +667,8 @@ onMounted(loadList)
   height: 40px;
   margin: 0 auto 16px;
   border-radius: 50%;
-  background: #fef2f2;
-  color: #ef4444;
+  background: var(--error-soft);
+  color: var(--danger);
   font-size: 22px;
   font-weight: 700;
   line-height: 40px;
@@ -675,7 +677,7 @@ onMounted(loadList)
 .modal-text {
   margin-bottom: 20px;
   font-size: 15px;
-  color: #374151;
+  color: var(--text-secondary);
 }
 
 .modal-actions {

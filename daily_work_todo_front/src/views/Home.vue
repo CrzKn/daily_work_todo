@@ -148,15 +148,15 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: #1f2937;
-  color: #e5e7eb;
+  background: var(--sidebar-bg);
+  color: var(--sidebar-text);
 }
 
 .sidebar-title {
   padding: 20px 16px;
   font-size: 16px;
   font-weight: 600;
-  border-bottom: 1px solid #374151;
+  border-bottom: 1px solid var(--sidebar-border);
 }
 
 .module-list {
@@ -175,18 +175,18 @@ onBeforeUnmount(() => {
 }
 
 .module-item:hover {
-  background: #374151;
+  background: var(--sidebar-hover);
 }
 
 .module-item.active {
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .sidebar-footer {
   margin-top: auto;
   padding: 8px;
-  border-top: 1px solid #374151;
+  border-top: 1px solid var(--sidebar-border);
 }
 
 .settings-btn {
@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   font-size: 14px;
   font-family: inherit;
-  color: #e5e7eb;
+  color: var(--sidebar-text);
   background: none;
   border: none;
   border-radius: 6px;
@@ -207,12 +207,12 @@ onBeforeUnmount(() => {
 }
 
 .settings-btn:hover {
-  background: #374151;
+  background: var(--sidebar-hover);
 }
 
 .settings-btn.active {
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .settings-icon {
@@ -224,7 +224,7 @@ onBeforeUnmount(() => {
 .content {
   flex: 1;
   min-width: 0;
-  background: #f3f4f6;
+  background: var(--bg-page);
   overflow-y: auto;
 }
 </style>

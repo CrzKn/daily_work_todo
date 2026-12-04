@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
   padding: 10px 12px;
   font-size: 14px;
   font-family: inherit;
-  color: #e5e7eb;
+  color: var(--sidebar-text);
   background: none;
   border: none;
   border-radius: 6px;
@@ -183,12 +183,12 @@ onBeforeUnmount(() => {
 }
 
 .bell-btn:hover {
-  background: #374151;
+  background: var(--sidebar-hover);
 }
 
 .bell-btn.active {
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .bell-icon {
@@ -206,7 +206,7 @@ onBeforeUnmount(() => {
   line-height: 18px;
   text-align: center;
   color: #ffffff;
-  background: #ef4444;
+  background: var(--danger);
   border-radius: 9px;
   box-sizing: border-box;
 }
@@ -220,9 +220,9 @@ onBeforeUnmount(() => {
   max-height: 60vh;
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-pop);
   overflow: hidden;
 }
 
@@ -231,27 +231,27 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--border);
 }
 
 .panel-title {
   font-size: 14px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .panel-link {
   padding: 0;
   font-size: 13px;
   font-family: inherit;
-  color: #3b82f6;
+  color: var(--accent);
   background: transparent;
   border: none;
   cursor: pointer;
 }
 
 .panel-link:disabled {
-  color: #9ca3af;
+  color: var(--text-faint);
   cursor: default;
 }
 
@@ -263,8 +263,8 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 8px 16px;
   font-size: 12px;
-  color: #b91c1c;
-  background: #fef2f2;
+  color: var(--error-text-strong);
+  background: var(--error-soft);
 }
 
 .panel-body {
@@ -276,27 +276,27 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 32px 0;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--text-faint);
   text-align: center;
 }
 
 .notification-item {
   padding: 10px 16px;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--border-weak);
   cursor: pointer;
   transition: background 0.2s;
 }
 
 .notification-item:hover {
-  background: #f9fafb;
+  background: var(--bg-subtle);
 }
 
 .notification-item.unread {
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .notification-item.unread:hover {
-  background: #dbeafe;
+  background: var(--accent-soft-strong);
 }
 
 .item-head {
@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
   height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: #9ca3af;
+  background: var(--text-faint);
 }
 
 .item-dot.deadline-soon {
@@ -329,13 +329,13 @@ onBeforeUnmount(() => {
 .item-title {
   font-size: 13px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .item-time {
   margin-left: auto;
   font-size: 11px;
-  color: #9ca3af;
+  color: var(--text-faint);
   flex-shrink: 0;
 }
 
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
   padding-left: 12px;
   font-size: 12px;
   line-height: 1.5;
-  color: #4b5563;
+  color: var(--text-regular);
   word-break: break-all;
 }
 
@@ -352,6 +352,6 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   padding-left: 12px;
   font-size: 11px;
-  color: #9ca3af;
+  color: var(--text-faint);
 }
 </style>

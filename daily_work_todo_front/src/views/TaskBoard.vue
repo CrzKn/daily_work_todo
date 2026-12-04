@@ -1206,12 +1206,12 @@ onBeforeUnmount(() => {
 .board-title {
   margin: 0;
   font-size: 20px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .board-message {
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
 }
 
 .btn-new {
@@ -1219,8 +1219,8 @@ onBeforeUnmount(() => {
   padding: 7px 16px;
   font-size: 13px;
   font-weight: 500;
-  color: #ffffff;
-  background: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -1228,7 +1228,7 @@ onBeforeUnmount(() => {
 }
 
 .btn-new:hover {
-  background: #2563eb;
+  background: var(--accent-strong);
   box-shadow: 0 2px 6px rgba(59, 130, 246, 0.3);
 }
 
@@ -1249,7 +1249,7 @@ onBeforeUnmount(() => {
 .filter-label {
   flex-shrink: 0;
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
 }
 
 .filter-item :deep(.priority-select) {
@@ -1268,21 +1268,21 @@ onBeforeUnmount(() => {
   height: 34px;
   padding: 0 10px;
   font-size: 13px;
-  color: #111827;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   box-sizing: border-box;
 }
 
 .keyword-input:focus {
-  border-color: #3b82f6;
+  border-color: var(--accent);
 }
 
 .filter-tip {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .columns {
@@ -1299,15 +1299,15 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
   transition: border-color 0.2s, background 0.2s;
 }
 
 .column.drop-active {
-  border-color: #3b82f6;
-  background: #eff6ff;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .column-header {
@@ -1327,7 +1327,7 @@ onBeforeUnmount(() => {
 .column-name {
   font-size: 14px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .count {
@@ -1336,8 +1336,8 @@ onBeforeUnmount(() => {
   padding: 1px 7px;
   font-size: 12px;
   text-align: center;
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--text-muted);
+  background: var(--bg-muted);
   border-radius: 10px;
 }
 
@@ -1345,16 +1345,16 @@ onBeforeUnmount(() => {
   margin-left: 6px;
   padding: 2px 8px;
   font-size: 12px;
-  color: #3b82f6;
+  color: var(--accent);
   background: transparent;
-  border: 1px solid #bfdbfe;
+  border: 1px solid var(--accent-soft-border);
   border-radius: 4px;
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .col-toggle:hover {
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .cards {
@@ -1369,26 +1369,26 @@ onBeforeUnmount(() => {
 
 .card {
   padding: 10px 12px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: var(--shadow-card);
   cursor: grab;
   transition: box-shadow 0.2s, border-color 0.2s;
 }
 
 .card:hover {
-  border-color: #d1d5db;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .card.selected {
-  border-color: #3b82f6;
+  border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
 }
 
 .card.dragging {
-  opacity: 0.5;
+  opacity: 0.85;
 }
 
 /* 列内手动排序的插入位置指示线 */
@@ -1399,7 +1399,7 @@ onBeforeUnmount(() => {
   left: 6px;
   right: 6px;
   height: 2px;
-  background: #3b82f6;
+  background: var(--accent);
   border-radius: 1px;
   pointer-events: none;
 }
@@ -1417,14 +1417,14 @@ onBeforeUnmount(() => {
   font-size: 14px;
   font-weight: 600;
   line-height: 1.4;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .card-content {
   margin: 0 0 8px;
   font-size: 13px;
   line-height: 1.5;
-  color: #6b7280;
+  color: var(--text-muted);
   white-space: pre-wrap;
   word-break: break-word;
 }
@@ -1432,17 +1432,17 @@ onBeforeUnmount(() => {
 .card-meta {
   margin: 0;
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-faint);
 }
 
 .card-deadline {
   margin: 4px 0 0;
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .card-deadline.overdue {
-  color: #dc2626;
+  color: var(--error-text);
 }
 
 .overdue-tag {
@@ -1465,7 +1465,7 @@ onBeforeUnmount(() => {
 .link-btn {
   padding: 0;
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -1496,8 +1496,8 @@ onBeforeUnmount(() => {
 }
 
 .chip.tag {
-  color: #1d4ed8;
-  background: #ffffff;
+  color: var(--accent-text);
+  background: var(--bg-card);
   border: 1px solid currentColor;
   border-radius: 999px;
 }
@@ -1506,35 +1506,35 @@ onBeforeUnmount(() => {
   margin: 24px 0;
   text-align: center;
   font-size: 13px;
-  color: #d1d5db;
+  color: var(--border-strong);
 }
 
 .load-more {
   flex-shrink: 0;
   padding: 7px 0;
   font-size: 12px;
-  color: #3b82f6;
-  background: #f9fafb;
-  border: 1px dashed #d1d5db;
+  color: var(--accent);
+  background: var(--bg-subtle);
+  border: 1px dashed var(--border-strong);
   border-radius: 6px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 
 .load-more:hover:not(:disabled) {
-  background: #eff6ff;
-  border-color: #93c5fd;
+  background: var(--accent-soft);
+  border-color: var(--accent-border-strong);
 }
 
 .load-more:disabled {
-  color: #9ca3af;
+  color: var(--text-faint);
   cursor: not-allowed;
 }
 
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--mask);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1553,9 +1553,9 @@ onBeforeUnmount(() => {
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
   animation: dialogPop 0.18s ease-out;
 }
@@ -1576,7 +1576,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1584,7 +1584,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .detail-close {
@@ -1594,7 +1594,7 @@ onBeforeUnmount(() => {
   background: transparent;
   font-size: 22px;
   line-height: 32px;
-  color: #9ca3af;
+  color: var(--text-faint);
   cursor: pointer;
   border-radius: 6px;
   padding: 0;
@@ -1602,14 +1602,14 @@ onBeforeUnmount(() => {
 }
 
 .detail-close:hover {
-  color: #374151;
-  background: #f3f4f6;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
 }
 
 .detail-loading {
   padding: 48px 0;
   text-align: center;
-  color: #9ca3af;
+  color: var(--text-faint);
   font-size: 13px;
 }
 
@@ -1631,13 +1631,13 @@ onBeforeUnmount(() => {
 
 .detail-label {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-muted);
   font-weight: 500;
 }
 
 .detail-value {
   font-size: 14px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .detail-footer {
@@ -1645,15 +1645,15 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
 .btn-save {
   padding: 8px 16px;
   font-size: 14px;
-  color: #ffffff;
-  background: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -1661,7 +1661,7 @@ onBeforeUnmount(() => {
 }
 
 .btn-save:hover {
-  background: #2563eb;
+  background: var(--accent-strong);
 }
 
 .btn-save:disabled {
@@ -1691,9 +1691,9 @@ onBeforeUnmount(() => {
 .confirm-dialog {
   width: 360px;
   max-width: calc(100vw - 32px);
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   padding: 20px;
   animation: dialogPop 0.18s ease-out;
 }
@@ -1701,13 +1701,13 @@ onBeforeUnmount(() => {
 .confirm-title {
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   margin-bottom: 8px;
 }
 
 .confirm-text {
   font-size: 14px;
-  color: #4b5563;
+  color: var(--text-regular);
   line-height: 1.6;
   margin-bottom: 16px;
 }
@@ -1727,13 +1727,13 @@ onBeforeUnmount(() => {
 }
 
 .confirm-btn.cancel {
-  color: #374151;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
 }
 
 .confirm-btn.cancel:hover {
-  background: #f3f4f6;
+  background: var(--bg-muted);
 }
 
 .confirm-btn.danger {
@@ -1752,9 +1752,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding: 8px 10px;
   font-size: 14px;
-  color: #111827;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -1763,8 +1763,8 @@ onBeforeUnmount(() => {
 
 .form-input:focus,
 .form-textarea:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  border-color: var(--accent);
+  box-shadow: var(--ring-accent);
 }
 
 .form-textarea {
@@ -1777,7 +1777,7 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px 16px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1791,21 +1791,21 @@ onBeforeUnmount(() => {
 }
 
 .btn.cancel {
-  color: #374151;
-  background: #f3f4f6;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
 }
 
 .btn.cancel:hover:not(:disabled) {
-  background: #e5e7eb;
+  background: var(--border);
 }
 
 .btn.primary {
-  color: #ffffff;
-  background: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--accent-strong);
 }
 
 .btn:disabled {
@@ -1821,19 +1821,19 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 16px;
   padding: 10px 16px;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-border);
   border-radius: 8px;
 }
 
 .batch-count {
   font-size: 13px;
-  color: #1e40af;
+  color: var(--accent-text);
 }
 
 .batch-count strong {
   font-size: 15px;
-  color: #1d4ed8;
+  color: var(--accent-text);
 }
 
 .batch-actions {
@@ -1845,37 +1845,37 @@ onBeforeUnmount(() => {
 .batch-btn {
   padding: 6px 12px;
   font-size: 13px;
-  color: #1d4ed8;
-  background: #ffffff;
-  border: 1px solid #bfdbfe;
+  color: var(--accent-text);
+  background: var(--bg-card);
+  border: 1px solid var(--accent-soft-border);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.15s;
 }
 
 .batch-btn:hover {
-  background: #dbeafe;
-  border-color: #93c5fd;
+  background: var(--accent-soft-strong);
+  border-color: var(--accent-border-strong);
 }
 
 .batch-btn.danger {
-  color: #b91c1c;
-  border-color: #fecaca;
+  color: var(--error-text-strong);
+  border-color: var(--error-soft-border);
 }
 
 .batch-btn.danger:hover {
-  background: #fee2e2;
-  border-color: #fca5a5;
+  background: var(--error-soft-strong);
+  border-color: var(--error-border-strong);
 }
 
 .batch-btn.ghost {
-  color: #6b7280;
+  color: var(--text-muted);
   background: transparent;
-  border-color: #d1d5db;
+  border-color: var(--border-strong);
 }
 
 .batch-btn.ghost:hover {
-  background: #f3f4f6;
+  background: var(--bg-muted);
 }
 
 /* 卡片复选框 */
@@ -1900,9 +1900,9 @@ onBeforeUnmount(() => {
 }
 
 .card.card-selected {
-  border-color: #3b82f6;
+  border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .card {
@@ -1913,9 +1913,9 @@ onBeforeUnmount(() => {
 .batch-op-dialog {
   width: 360px;
   max-width: calc(100vw - 32px);
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   padding: 20px;
   animation: dialogPop 0.18s ease-out;
 }
@@ -1923,13 +1923,13 @@ onBeforeUnmount(() => {
 .batch-op-title {
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   margin-bottom: 4px;
 }
 
 .batch-op-subtitle {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
   margin-bottom: 16px;
 }
 
@@ -1941,7 +1941,7 @@ onBeforeUnmount(() => {
 
 .batch-op-label {
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
   font-weight: 500;
   margin-bottom: 4px;
 }

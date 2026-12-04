@@ -235,13 +235,13 @@ async function handleImport() {
 .page-title {
   font-size: 20px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   margin: 0 0 24px;
 }
 
 .section {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 20px 24px;
   margin-bottom: 16px;
@@ -250,23 +250,23 @@ async function handleImport() {
 .section-title {
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   margin: 0 0 8px;
 }
 
 .section-desc {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
   line-height: 1.6;
   margin: 0 0 16px;
 }
 
 .section-desc code {
   font-size: 12px;
-  background: #f3f4f6;
+  background: var(--bg-muted);
   padding: 1px 6px;
   border-radius: 4px;
-  color: #374151;
+  color: var(--text-secondary);
 }
 
 .section-actions {
@@ -286,23 +286,23 @@ async function handleImport() {
 }
 
 .btn-primary {
-  background: #3b82f6;
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--accent-strong);
 }
 
 .btn-primary:disabled {
-  background: #9ca3af;
+  background: var(--border-stronger);
   cursor: not-allowed;
   opacity: 0.8;
 }
 
 .error {
   font-size: 13px;
-  color: #dc2626;
+  color: var(--error-text);
   margin: 8px 0 0;
 }
 
@@ -318,24 +318,24 @@ async function handleImport() {
   align-items: flex-start;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--border);
   border-radius: 6px;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
 }
 
 .mode-option:hover {
-  background: #f9fafb;
+  background: var(--bg-subtle);
 }
 
 .mode-option:has(input:checked) {
-  border-color: #3b82f6;
-  background: #eff6ff;
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .mode-option.danger:has(input:checked) {
-  border-color: #dc2626;
-  background: #fef2f2;
+  border-color: var(--error-text);
+  background: var(--error-soft);
 }
 
 .mode-option input[type="radio"] {
@@ -350,18 +350,18 @@ async function handleImport() {
 .mode-name {
   font-size: 13px;
   font-weight: 500;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .mode-desc {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-muted);
   margin-top: 2px;
   line-height: 1.5;
 }
 
 .mode-option.danger .mode-name {
-  color: #dc2626;
+  color: var(--error-text);
 }
 
 .file-picker {
@@ -370,7 +370,7 @@ async function handleImport() {
 
 .file-picker input[type="file"] {
   font-size: 13px;
-  color: #374151;
+  color: var(--text-secondary);
 }
 
 .file-info {
@@ -379,26 +379,26 @@ async function handleImport() {
   gap: 12px;
   margin-top: 8px;
   padding: 8px 12px;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
   border-radius: 6px;
   font-size: 13px;
 }
 
 .file-name {
   font-weight: 500;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .file-size {
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .link-btn {
   margin-left: auto;
   padding: 0;
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
   background: none;
   border: none;
   cursor: pointer;
@@ -431,7 +431,7 @@ async function handleImport() {
 
 .result-group-title {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-muted);
   margin-bottom: 6px;
 }
 
@@ -444,26 +444,26 @@ async function handleImport() {
 }
 
 .result-row > span:first-child {
-  color: #374151;
+  color: var(--text-secondary);
   width: 60px;
 }
 
 .result-num {
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .result-num.ok {
-  color: #16a34a;
+  color: var(--success-text);
   font-weight: 500;
 }
 
 .result-num.fail {
-  color: #dc2626;
+  color: var(--error-text);
   font-weight: 500;
 }
 
 .result-num.muted {
-  color: #9ca3af;
+  color: var(--text-faint);
 }
 
 .result-errors {
@@ -474,7 +474,7 @@ async function handleImport() {
 
 .result-errors-title {
   font-size: 12px;
-  color: #6b7280;
+  color: var(--text-muted);
   margin-bottom: 4px;
 }
 

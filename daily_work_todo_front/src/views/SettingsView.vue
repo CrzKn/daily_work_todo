@@ -4,6 +4,7 @@ import TagManage from './TagManage.vue'
 import StatusManage from './StatusManage.vue'
 import PriorityManage from './PriorityManage.vue'
 import DataManage from './DataManage.vue'
+import ThemeSettings from '../components/ThemeSettings.vue'
 
 const sections = [
   {
@@ -26,6 +27,11 @@ const sections = [
     name: '数据导入导出',
     icon: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3',
   },
+  {
+    id: 'appearance',
+    name: '外观设置',
+    icon: 'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z',
+  },
 ]
 
 const sectionComponents = {
@@ -33,6 +39,7 @@ const sectionComponents = {
   status: StatusManage,
   priority: PriorityManage,
   data: DataManage,
+  appearance: ThemeSettings,
 }
 
 // 子页面记录在 hash 中（如 #/settings/status）；
@@ -135,7 +142,7 @@ onBeforeUnmount(() => {
 .settings {
   display: flex;
   height: 100%;
-  background: #f3f4f6;
+  background: var(--bg-page);
 }
 
 .settings-nav {
@@ -145,8 +152,8 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   padding: 16px 8px;
-  background: #ffffff;
-  border-right: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border-right: 1px solid var(--border);
   box-sizing: border-box;
 }
 
@@ -154,7 +161,7 @@ onBeforeUnmount(() => {
   padding: 4px 12px 12px;
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .settings-nav-item {
@@ -164,18 +171,18 @@ onBeforeUnmount(() => {
   padding: 9px 12px;
   border-radius: 8px;
   font-size: 14px;
-  color: #374151;
+  color: var(--text-secondary);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 
 .settings-nav-item:hover {
-  background: #f9fafb;
+  background: var(--bg-subtle);
 }
 
 .settings-nav-item.active {
-  background: #f3f4f6;
-  color: #111827;
+  background: var(--bg-muted);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -183,11 +190,11 @@ onBeforeUnmount(() => {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .settings-nav-item.active .settings-nav-icon {
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .settings-content {

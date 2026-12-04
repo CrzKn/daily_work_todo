@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import StatChart from '../components/StatChart.vue'
 import DatePicker from '../components/DatePicker.vue'
 import { statsApi } from '../api/stats'
+import { theme } from '../theme/theme'
 
 const PRESETS = [
   { id: '7d', name: '近 7 天' },
@@ -15,6 +16,17 @@ const PIE_COLORS = [
   '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
   '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#64748b', '#9ca3af',
 ]
+
+// ECharts 为 Canvas 渲染，不继承 CSS 变量，图表文字与线条颜色需随主题重算
+const chartTheme = computed(() => {
+  const dark = theme.value === 'dark'
+  return {
+    textRegular: dark ? '#9ca3af' : '#6b7280',
+    textStrong: dark ? '#d1d5db' : '#4b5563',
+    line: dark ? '#374151' : '#e5e7eb',
+    pieBorder: dark ? '#1f2937' : '#ffffff',
+  }
+})
 
 const preset = ref('7d')
 const customStart = ref('')
@@ -97,22 +109,23 @@ function percentText(value) {
 
 const trendOption = computed(() => {
   const trend = overview.value?.dailyTrend ?? []
+  const colors = chartTheme.value
   return {
     tooltip: { trigger: 'axis' },
-    legend: { data: ['新增', '完成（本期创建）', '完成（仅按归档）'], top: 0, textStyle: { color: '#4b5563' } },
+    legend: { data: ['新增', '完成（本期创建）', '完成（仅按归档）'], top: 0, textStyle: { color: colors.textStrong } },
     grid: { left: 48, right: 24, top: 44, bottom: 32 },
     xAxis: {
       type: 'category',
       boundaryGap: false,
       data: trend.map((item) => item.date),
-      axisLabel: { color: '#6b7280', formatter: (value) => value.slice(5) },
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLabel: { color: colors.textRegular, formatter: (value) => value.slice(5) },
+      axisLine: { lineStyle: { color: colors.line } },
     },
     yAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6b7280' },
-      splitLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLabel: { color: colors.textRegular },
+      splitLine: { lineStyle: { color: colors.line } },
     },
     series: [
       {
@@ -150,20 +163,21 @@ const trendOption = computed(() => {
 const statusOption = computed(() => {
   // 反转后让排序最前的状态显示在图表顶部
   const items = [...(overview.value?.statusDistribution ?? [])].reverse()
+  const colors = chartTheme.value
   return {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
     grid: { left: 96, right: 48, top: 16, bottom: 24 },
     xAxis: {
       type: 'value',
       minInterval: 1,
-      axisLabel: { color: '#6b7280' },
-      splitLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLabel: { color: colors.textRegular },
+      splitLine: { lineStyle: { color: colors.line } },
     },
     yAxis: {
       type: 'category',
       data: items.map((item) => item.name),
-      axisLabel: { color: '#4b5563' },
-      axisLine: { lineStyle: { color: '#e5e7eb' } },
+      axisLabel: { color: colors.textStrong },
+      axisLine: { lineStyle: { color: colors.line } },
     },
     series: [
       {
@@ -171,7 +185,7 @@ const statusOption = computed(() => {
         barMaxWidth: 18,
         data: items.map((item) => item.value),
         itemStyle: { color: '#3b82f6', borderRadius: [0, 4, 4, 0] },
-        label: { show: true, position: 'right', color: '#4b5563' },
+        label: { show: true, position: 'right', color: colors.textStrong },
       },
     ],
   }
@@ -190,7 +204,7 @@ const tagOption = computed(() => ({
     orient: 'vertical',
     right: 8,
     top: 'center',
-    textStyle: { color: '#4b5563' },
+    textStyle: { color: chartTheme.value.textStrong },
   },
   color: PIE_COLORS,
   series: [
@@ -199,7 +213,7 @@ const tagOption = computed(() => ({
       radius: ['45%', '70%'],
       center: ['32%', '50%'],
       avoidLabelOverlap: true,
-      itemStyle: { borderColor: '#ffffff', borderWidth: 2 },
+      itemStyle: { borderColor: chartTheme.value.pieBorder, borderWidth: 2 },
       label: { show: false },
       data: (overview.value?.tagDistribution ?? []).map((item) => ({
         name: item.name,
@@ -325,24 +339,24 @@ onMounted(load)
 .page-title {
   margin: 0;
   font-size: 20px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .range-text {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .page-message {
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
 }
 
 .panel {
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 8px;
   padding: 20px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-panel);
 }
 
 .filter-panel {
@@ -361,23 +375,23 @@ onMounted(load)
   padding: 7px 14px;
   font-size: 13px;
   font-family: inherit;
-  color: #4b5563;
-  background: #f9fafb;
-  border: 1px solid #e5e7eb;
+  color: var(--text-regular);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
   border-radius: 6px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .preset-btn:hover {
-  border-color: #93c5fd;
-  color: #2563eb;
+  border-color: var(--accent-border-strong);
+  color: var(--accent-text);
 }
 
 .preset-btn.active {
-  color: #ffffff;
-  background: #3b82f6;
-  border-color: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .custom-range {
@@ -390,28 +404,29 @@ onMounted(load)
   padding: 6px 10px;
   font-size: 14px;
   font-family: inherit;
-  color: #111827;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
 }
 
 .date-input:focus {
-  border-color: #3b82f6;
+  border-color: var(--accent);
 }
 
 .range-separator {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .error-text {
   margin: 0;
   padding: 12px 16px;
   font-size: 13px;
-  color: #b91c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--error-text-strong);
+  background: var(--error-soft);
+  border: 1px solid var(--error-soft-border);
   border-radius: 8px;
 }
 
@@ -429,30 +444,30 @@ onMounted(load)
 
 .kpi-label {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .kpi-value {
   font-size: 28px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .kpi-value.warn {
-  color: #dc2626;
+  color: var(--error-text);
 }
 
 .panel-title {
   margin-bottom: 12px;
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .title-hint {
   font-weight: 400;
   font-size: 12px;
-  color: #9ca3af;
+  color: var(--text-faint);
 }
 
 .two-column {
@@ -465,7 +480,7 @@ onMounted(load)
   margin: 0;
   padding: 48px 0;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--text-faint);
   text-align: center;
 }
 
@@ -478,7 +493,7 @@ onMounted(load)
 .periodic-rate {
   font-size: 28px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
   min-width: 96px;
 }
 
@@ -491,7 +506,7 @@ onMounted(load)
 
 .progress-track {
   height: 10px;
-  background: #f3f4f6;
+  background: var(--bg-muted);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -505,7 +520,7 @@ onMounted(load)
 
 .periodic-text {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 @media (max-width: 1100px) {

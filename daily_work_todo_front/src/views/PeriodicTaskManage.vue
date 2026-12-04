@@ -693,12 +693,12 @@ onBeforeUnmount(() => {
 .page-title {
   margin: 0;
   font-size: 20px;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .page-message {
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
 }
 
 .filter-bar {
@@ -707,8 +707,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 16px;
   padding: 12px 16px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
 }
 
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
 
 .filter-label {
   font-size: 13px;
-  color: #4b5563;
+  color: var(--text-regular);
   white-space: nowrap;
 }
 
@@ -728,16 +728,16 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0 10px;
   font-size: 13px;
-  color: #111827;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   box-sizing: border-box;
 }
 
 .filter-input:focus {
-  border-color: #3b82f6;
+  border-color: var(--accent);
 }
 
 .status-select {
@@ -754,10 +754,10 @@ onBeforeUnmount(() => {
   padding: 0 10px;
   font-size: 13px;
   font-family: inherit;
-  color: #111827;
+  color: var(--text-primary);
   text-align: left;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   cursor: pointer;
@@ -766,11 +766,11 @@ onBeforeUnmount(() => {
 
 .status-trigger:focus,
 .status-select.open .status-trigger {
-  border-color: #3b82f6;
+  border-color: var(--accent);
 }
 
 .status-trigger-text {
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .status-arrow {
@@ -779,7 +779,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
-  border-top: 5px solid #9ca3af;
+  border-top: 5px solid var(--border-stronger);
   transition: transform 0.15s;
 }
 
@@ -800,10 +800,10 @@ onBeforeUnmount(() => {
   flex-direction: column;
   gap: 4px;
   padding: 6px;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--shadow-pop);
   animation: fadeIn 0.12s ease-out;
 }
 
@@ -821,16 +821,16 @@ onBeforeUnmount(() => {
 }
 
 .status-option:hover {
-  background: #f3f4f6;
+  background: var(--bg-muted);
 }
 
 .status-option.active {
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .status-option-text {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .filter-actions {
@@ -843,28 +843,28 @@ onBeforeUnmount(() => {
   height: 32px;
   padding: 0 14px;
   font-size: 13px;
-  color: #374151;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
 
 .filter-btn:hover:not(:disabled) {
-  background: #f9fafb;
-  border-color: #9ca3af;
+  background: var(--bg-subtle);
+  border-color: var(--border-stronger);
 }
 
 .filter-btn.primary {
-  color: #ffffff;
-  background: #3b82f6;
-  border-color: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .filter-btn.primary:hover:not(:disabled) {
-  background: #2563eb;
-  border-color: #2563eb;
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
 }
 
 .filter-btn:disabled {
@@ -875,7 +875,7 @@ onBeforeUnmount(() => {
 .filter-tip {
   margin-left: auto;
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .pagination {
@@ -891,17 +891,18 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .page-size-select {
   height: 30px;
   padding: 0 6px;
   font-size: 13px;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
-  background: #ffffff;
+  background: var(--bg-card);
   box-sizing: border-box;
 }
 
@@ -914,7 +915,7 @@ onBeforeUnmount(() => {
 
 .page-info {
   font-size: 13px;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .btn-new {
@@ -922,8 +923,8 @@ onBeforeUnmount(() => {
   padding: 7px 16px;
   font-size: 13px;
   font-weight: 500;
-  color: #ffffff;
-  background: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -931,13 +932,13 @@ onBeforeUnmount(() => {
 }
 
 .btn-new:hover {
-  background: #2563eb;
+  background: var(--accent-strong);
   box-shadow: 0 2px 6px rgba(59, 130, 246, 0.3);
 }
 
 .table-wrap {
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow-x: auto;
 }
@@ -947,22 +948,22 @@ onBeforeUnmount(() => {
   min-width: 960px;
   border-collapse: collapse;
   font-size: 13px;
-  color: #374151;
+  color: var(--text-secondary);
 }
 
 .rule-table th,
 .rule-table td {
   padding: 12px 14px;
   text-align: left;
-  border-bottom: 1px solid #f3f4f6;
+  border-bottom: 1px solid var(--border-weak);
   vertical-align: top;
 }
 
 .rule-table th {
   font-size: 12px;
   font-weight: 600;
-  color: #6b7280;
-  background: #f9fafb;
+  color: var(--text-muted);
+  background: var(--bg-subtle);
 }
 
 .rule-table tbody tr:last-child td {
@@ -972,19 +973,19 @@ onBeforeUnmount(() => {
 .rule-title {
   font-size: 14px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .fail-hint {
   margin-top: 4px;
   font-size: 12px;
-  color: #dc2626;
+  color: var(--error-text);
 }
 
 .pending-count {
   margin-right: 8px;
   font-size: 12px;
-  color: #d97706;
+  color: var(--warning-text);
 }
 
 .ops-col {
@@ -995,7 +996,7 @@ onBeforeUnmount(() => {
   padding: 0;
   margin-right: 10px;
   font-size: 13px;
-  color: #3b82f6;
+  color: var(--accent);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -1007,7 +1008,7 @@ onBeforeUnmount(() => {
 
 .link-btn.danger {
   margin-right: 0;
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .status-pill {
@@ -1020,8 +1021,8 @@ onBeforeUnmount(() => {
 }
 
 .status-pill.off {
-  color: #6b7280;
-  background: #f3f4f6;
+  color: var(--text-muted);
+  background: var(--bg-muted);
 }
 
 .empty {
@@ -1029,13 +1030,13 @@ onBeforeUnmount(() => {
   padding: 32px 0;
   text-align: center;
   font-size: 13px;
-  color: #9ca3af;
+  color: var(--text-faint);
 }
 
 .modal-mask {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--mask);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1054,9 +1055,9 @@ onBeforeUnmount(() => {
   max-height: calc(100vh - 48px);
   display: flex;
   flex-direction: column;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
   animation: dialogPop 0.18s ease-out;
 }
@@ -1077,7 +1078,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1085,7 +1086,7 @@ onBeforeUnmount(() => {
   margin: 0;
   font-size: 16px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .dialog-close {
@@ -1094,7 +1095,7 @@ onBeforeUnmount(() => {
   padding: 0;
   font-size: 22px;
   line-height: 32px;
-  color: #9ca3af;
+  color: var(--text-faint);
   background: transparent;
   border: none;
   border-radius: 6px;
@@ -1102,8 +1103,8 @@ onBeforeUnmount(() => {
 }
 
 .dialog-close:hover {
-  color: #374151;
-  background: #f3f4f6;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
 }
 
 .dialog-body {
@@ -1132,7 +1133,7 @@ onBeforeUnmount(() => {
 .field-label {
   font-size: 12px;
   font-weight: 500;
-  color: #6b7280;
+  color: var(--text-muted);
 }
 
 .form-input,
@@ -1141,9 +1142,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding: 8px 10px;
   font-size: 14px;
-  color: #111827;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-primary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
   border-radius: 6px;
   outline: none;
   font-family: inherit;
@@ -1152,8 +1153,8 @@ onBeforeUnmount(() => {
 
 .form-input:focus,
 .form-textarea:focus {
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+  border-color: var(--accent);
+  box-shadow: var(--ring-accent);
 }
 
 .form-textarea {
@@ -1172,12 +1173,12 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   font-size: 14px;
-  color: #374151;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
 .radio-item input {
-  accent-color: #3b82f6;
+  accent-color: var(--accent);
 }
 
 .preview {
@@ -1186,9 +1187,9 @@ onBeforeUnmount(() => {
   gap: 16px;
   padding: 10px 12px;
   font-size: 12px;
-  color: #4b5563;
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
+  color: var(--text-regular);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-border);
   border-radius: 6px;
 }
 
@@ -1196,9 +1197,9 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 8px 12px;
   font-size: 13px;
-  color: #b91c1c;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  color: var(--error-text-strong);
+  background: var(--error-soft);
+  border: 1px solid var(--error-soft-border);
   border-radius: 6px;
 }
 
@@ -1207,7 +1208,7 @@ onBeforeUnmount(() => {
   justify-content: flex-end;
   gap: 8px;
   padding: 12px 20px 16px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -1221,21 +1222,21 @@ onBeforeUnmount(() => {
 }
 
 .btn.cancel {
-  color: #374151;
-  background: #f3f4f6;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
 }
 
 .btn.cancel:hover:not(:disabled) {
-  background: #e5e7eb;
+  background: var(--border);
 }
 
 .btn.primary {
-  color: #ffffff;
-  background: #3b82f6;
+  color: var(--on-accent);
+  background: var(--accent);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #2563eb;
+  background: var(--accent-strong);
 }
 
 .btn:disabled {
@@ -1251,9 +1252,9 @@ onBeforeUnmount(() => {
   width: 380px;
   max-width: calc(100vw - 32px);
   padding: 20px;
-  background: #ffffff;
+  background: var(--bg-card);
   border-radius: 10px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-modal);
   animation: dialogPop 0.18s ease-out;
 }
 
@@ -1261,14 +1262,14 @@ onBeforeUnmount(() => {
   margin-bottom: 8px;
   font-size: 15px;
   font-weight: 600;
-  color: #111827;
+  color: var(--text-primary);
 }
 
 .confirm-text {
   margin-bottom: 16px;
   font-size: 14px;
   line-height: 1.6;
-  color: #4b5563;
+  color: var(--text-regular);
 }
 
 .confirm-actions {
@@ -1286,13 +1287,13 @@ onBeforeUnmount(() => {
 }
 
 .confirm-btn.cancel {
-  color: #374151;
-  background: #ffffff;
-  border: 1px solid #d1d5db;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
 }
 
 .confirm-btn.cancel:hover {
-  background: #f3f4f6;
+  background: var(--bg-muted);
 }
 
 .confirm-btn.danger {
