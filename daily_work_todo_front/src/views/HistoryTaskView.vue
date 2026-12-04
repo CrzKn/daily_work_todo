@@ -5,6 +5,7 @@ import { historyApi } from '../api/history'
 import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
+import DatePicker from '../components/DatePicker.vue'
 
 const statusApi = createCrudApi('/ptStatus')
 const priorityApi = createCrudApi('/prioritys')
@@ -453,9 +454,9 @@ onBeforeUnmount(() => {
         <div class="filter-item date-range">
           <label class="filter-label">归档时间</label>
           <div class="date-range-inputs">
-            <input v-model="filters.archivedStart" class="filter-input" type="date" />
+            <DatePicker v-model="filters.archivedStart" input-class="filter-input" placeholder="开始日期" />
             <span class="date-sep">至</span>
-            <input v-model="filters.archivedEnd" class="filter-input" type="date" />
+            <DatePicker v-model="filters.archivedEnd" input-class="filter-input" placeholder="结束日期" />
           </div>
         </div>
         <div class="filter-item actions">

@@ -74,13 +74,15 @@ public class StatsServiceImpl implements StatsService {
     private List<StatsOverview.DailyTrend> buildDailyTrend(LocalDate start, LocalDate end) {
         Map<String, Long> createdMap = toDateMap(statsMapper.selectCreatedDaily(start, end));
         Map<String, Long> completedMap = toDateMap(statsMapper.selectCompletedDaily(start, end));
+        Map<String, Long> completedByArchiveMap = toDateMap(statsMapper.selectCompletedDailyByArchive(start, end));
         List<StatsOverview.DailyTrend> trend = new ArrayList<>();
         for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
             String key = day.toString();
             trend.add(new StatsOverview.DailyTrend(
                     key,
                     createdMap.getOrDefault(key, 0L),
-                    completedMap.getOrDefault(key, 0L)));
+                    completedMap.getOrDefault(key, 0L),
+                    completedByArchiveMap.getOrDefault(key, 0L)));
         }
         return trend;
     }

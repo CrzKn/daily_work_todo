@@ -4,6 +4,7 @@ import { createCrudApi, request } from '../api/crud'
 import { periodicApi } from '../api/periodic'
 import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
+import DatePicker from '../components/DatePicker.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 import WarningConfirm from '../components/WarningConfirm.vue'
 
@@ -1008,7 +1009,14 @@ onBeforeUnmount(() => {
           <section class="detail-section">
             <label class="detail-label" for="dt-deadline">截止日期</label>
             <div class="deadline-row">
-              <input id="dt-deadline" v-model="detailDeadlineInput" type="datetime-local" class="form-input" :min="deadlineMin" />
+              <DatePicker
+                v-model="detailDeadlineInput"
+                type="datetime"
+                :min="deadlineMin"
+                input-id="dt-deadline"
+                input-class="form-input"
+                placeholder="选择截止时间"
+              />
               <button
                 v-if="detailDeadlineInput"
                 type="button"
@@ -1159,7 +1167,14 @@ onBeforeUnmount(() => {
 
           <section class="detail-section">
             <label class="detail-label" for="nc-deadline">截止日期</label>
-            <input id="nc-deadline" v-model="createForm.deadline" type="datetime-local" class="form-input" :min="deadlineMin" />
+            <DatePicker
+              v-model="createForm.deadline"
+              type="datetime"
+              :min="deadlineMin"
+              input-id="nc-deadline"
+              input-class="form-input"
+              placeholder="选择截止时间"
+            />
           </section>
         </div>
 

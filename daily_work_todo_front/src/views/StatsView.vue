@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import StatChart from '../components/StatChart.vue'
+import DatePicker from '../components/DatePicker.vue'
 import { statsApi } from '../api/stats'
 
 const PRESETS = [
@@ -98,7 +99,7 @@ const trendOption = computed(() => {
   const trend = overview.value?.dailyTrend ?? []
   return {
     tooltip: { trigger: 'axis' },
-    legend: { data: ['新增', '完成'], top: 0, textStyle: { color: '#4b5563' } },
+    legend: { data: ['新增', '完成（本期创建）', '完成（仅按归档）'], top: 0, textStyle: { color: '#4b5563' } },
     grid: { left: 48, right: 24, top: 44, bottom: 32 },
     xAxis: {
       type: 'category',
@@ -124,13 +125,23 @@ const trendOption = computed(() => {
         areaStyle: { color: 'rgba(59, 130, 246, 0.12)' },
       },
       {
-        name: '完成',
+        name: '完成（本期创建）',
         type: 'line',
         smooth: true,
         symbolSize: 6,
         data: trend.map((item) => item.completed),
         itemStyle: { color: '#10b981' },
         areaStyle: { color: 'rgba(16, 185, 129, 0.12)' },
+      },
+      {
+        name: '完成（仅按归档）',
+        type: 'line',
+        smooth: true,
+        symbolSize: 6,
+        data: trend.map((item) => item.completedByArchive),
+        itemStyle: { color: '#f59e0b' },
+        areaStyle: { color: 'rgba(245, 158, 11, 0.12)' },
+        lineStyle: { type: 'dashed' },
       },
     ],
   }
@@ -226,9 +237,9 @@ onMounted(load)
         </button>
       </div>
       <div v-if="preset === 'custom'" class="custom-range">
-        <input v-model="customStart" class="date-input" type="date" @change="load" />
+        <DatePicker v-model="customStart" input-class="date-input" placeholder="开始日期" @update:model-value="load" />
         <span class="range-separator">至</span>
-        <input v-model="customEnd" class="date-input" type="date" @change="load" />
+        <DatePicker v-model="customEnd" input-class="date-input" placeholder="结束日期" @update:model-value="load" />
       </div>
     </div>
 
@@ -254,7 +265,7 @@ onMounted(load)
     </div>
 
     <div class="panel">
-      <div class="panel-title">每日新增 / 完成趋势</div>
+      <div class="panel-title">每日新增 / 完成趋势 <span class="title-hint">（绿色=本期创建且完成，橙色=仅按归档时间统计）</span></div>
       <StatChart v-if="hasData" :option="trendOption" height="280px" />
       <p v-else class="empty-text">该时间范围暂无数据</p>
     </div>
@@ -436,6 +447,12 @@ onMounted(load)
   font-size: 15px;
   font-weight: 600;
   color: #111827;
+}
+
+.title-hint {
+  font-weight: 400;
+  font-size: 12px;
+  color: #9ca3af;
 }
 
 .two-column {

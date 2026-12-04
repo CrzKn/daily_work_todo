@@ -24,28 +24,59 @@ const moduleComponents = {
   settings: SettingsView,
 }
 
-// 用 hash 记录当前模块，刷新后仍停留在原页面（如 #/history、#/settings/tag）
-function moduleIdFromHash() {
-  const id = window.location.hash.replace(/^#\/?/, '').split('/')[0]
-  return modules.some((mod) => mod.id === id) || id === 'settings' ? id : modules[0].id
+// 模块记录在 hash 中（如 #/history、#/settings/tag）；
+// hash 丢失时回退到本标签页上次访问的模块，保证刷新后停留在当前页面
+const STORAGE_KEY = 'dwt:activeModule'
+
+function isModuleId(id) {
+  return modules.some((mod) => mod.id === id) || id === 'settings'
 }
 
-const activeModule = ref(moduleIdFromHash())
+function moduleIdFromHash() {
+  const id = window.location.hash.replace(/^#\/?/, '').split('/')[0]
+  return isModuleId(id) ? id : modules[0].id
+}
+
+function initialModuleId() {
+  const hashId = window.location.hash.replace(/^#\/?/, '').split('/')[0]
+  if (isModuleId(hashId)) return hashId
+  try {
+    const saved = window.sessionStorage.getItem(STORAGE_KEY)
+    if (saved && isModuleId(saved)) return saved
+  } catch (e) {
+    // 存储不可用时忽略，退回默认模块
+  }
+  return modules[0].id
+}
+
+function rememberModule(id) {
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, id)
+  } catch (e) {
+    // 存储不可用时忽略
+  }
+}
+
+const activeModule = ref(initialModuleId())
 const activeComponent = computed(() => moduleComponents[activeModule.value] ?? null)
 
 function selectModule(id) {
   if (activeModule.value !== id) {
     activeModule.value = id
+    rememberModule(id)
     window.location.hash = `#/${id}`
   }
 }
 
 function syncFromHash() {
   activeModule.value = moduleIdFromHash()
+  rememberModule(activeModule.value)
 }
 
 onMounted(() => {
   window.addEventListener('hashchange', syncFromHash)
+  // 记录本次进入的模块，供 hash 丢失时恢复
+  rememberModule(activeModule.value)
   // 首次进入时补齐 hash，保证地址栏与当前页面一致
   if (!window.location.hash) {
     window.history.replaceState(null, '', `#/${activeModule.value}`)

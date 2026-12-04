@@ -35,28 +35,59 @@ const sectionComponents = {
   data: DataManage,
 }
 
-// 子页面记录在 hash 中（如 #/settings/status），刷新后仍停留在原页面
-function sectionIdFromHash() {
-  const id = window.location.hash.replace(/^#\/?/, '').split('/')[1]
-  return sections.some((s) => s.id === id) ? id : sections[0].id
+// 子页面记录在 hash 中（如 #/settings/status）；
+// hash 丢失时回退到本标签页上次访问的子页面
+const STORAGE_KEY = 'dwt:settingsSection'
+
+function isSectionId(id) {
+  return sections.some((s) => s.id === id)
 }
 
-const activeSection = ref(sectionIdFromHash())
+function sectionIdFromHash() {
+  const id = window.location.hash.replace(/^#\/?/, '').split('/')[1]
+  return isSectionId(id) ? id : sections[0].id
+}
+
+function initialSectionId() {
+  const hashId = window.location.hash.replace(/^#\/?/, '').split('/')[1]
+  if (isSectionId(hashId)) return hashId
+  try {
+    const saved = window.sessionStorage.getItem(STORAGE_KEY)
+    if (saved && isSectionId(saved)) return saved
+  } catch (e) {
+    // 存储不可用时忽略，退回默认子页面
+  }
+  return sections[0].id
+}
+
+function rememberSection(id) {
+  try {
+    window.sessionStorage.setItem(STORAGE_KEY, id)
+  } catch (e) {
+    // 存储不可用时忽略
+  }
+}
+
+const activeSection = ref(initialSectionId())
 const activeComponent = computed(() => sectionComponents[activeSection.value] ?? null)
 
 function selectSection(id) {
   if (activeSection.value !== id) {
     activeSection.value = id
+    rememberSection(id)
     window.location.hash = `#/settings/${id}`
   }
 }
 
 function syncFromHash() {
   activeSection.value = sectionIdFromHash()
+  rememberSection(activeSection.value)
 }
 
 onMounted(() => {
   window.addEventListener('hashchange', syncFromHash)
+  // 记录本次进入的子页面，供 hash 丢失时恢复
+  rememberSection(activeSection.value)
   // 首次进入设置页时补齐子页面地址
   if (window.location.hash !== `#/settings/${activeSection.value}`) {
     window.history.replaceState(null, '', `#/settings/${activeSection.value}`)

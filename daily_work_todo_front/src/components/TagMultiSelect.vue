@@ -10,6 +10,8 @@ const props = defineProps({
   inputId: { type: String, default: '' },
   placeholder: { type: String, default: '请选择标签' },
   allowCreate: { type: Boolean, default: true },
+  // false 时只允许选择一个标签（用于只支持单标签的场景，如周期任务规则）
+  multiple: { type: Boolean, default: true },
 })
 
 const emit = defineEmits(['update:modelValue', 'created'])
@@ -90,6 +92,10 @@ function close() {
 }
 
 function toggleTag(id) {
+  if (!props.multiple) {
+    emit('update:modelValue', selectedIds.value.includes(id) ? '' : id)
+    return
+  }
   const next = selectedIds.value.includes(id)
     ? selectedIds.value.filter((item) => item !== id)
     : [...selectedIds.value, id]
@@ -116,6 +122,10 @@ async function startCreate() {
 }
 
 function selectTag(id) {
+  if (!props.multiple) {
+    emit('update:modelValue', id)
+    return
+  }
   if (selectedIds.value.includes(id)) return
   emit('update:modelValue', [...selectedIds.value, id].join(','))
 }
@@ -242,6 +252,7 @@ onBeforeUnmount(() => {
             <button type="button" class="link-btn" :disabled="!selectedTags.length" @click="clearAll">
               清空
             </button>
+            <button type="button" class="confirm-btn" @click="close">确认</button>
           </div>
         </template>
       </div>
@@ -484,5 +495,22 @@ onBeforeUnmount(() => {
 
 .link-btn.muted {
   color: #6b7280;
+}
+
+.confirm-btn {
+  height: 26px;
+  padding: 0 14px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #ffffff;
+  background: #3b82f6;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.confirm-btn:hover {
+  background: #2563eb;
 }
 </style>

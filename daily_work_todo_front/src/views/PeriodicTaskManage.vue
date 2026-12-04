@@ -3,6 +3,7 @@ import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { periodicApi } from '../api/periodic'
 import { createCrudApi } from '../api/crud'
 import PrioritySelect from '../components/PrioritySelect.vue'
+import TagMultiSelect from '../components/TagMultiSelect.vue'
 
 const priorityApi = createCrudApi('/prioritys')
 const tagApi = createCrudApi('/tags')
@@ -26,6 +27,42 @@ watch(keyword, (value) => {
 })
 const filters = reactive({ enableStatus: '' })
 
+// 启用状态筛选下拉：选项复用列表状态标签的胶囊样式
+const STATUS_OPTIONS = [
+  { value: '', label: '全部状态' },
+  { value: '1', label: '启用中' },
+  { value: '0', label: '已停用' },
+]
+const statusOpen = ref(false)
+const statusTriggerRef = ref(null)
+const statusPanelStyle = ref({})
+
+function toggleStatus() {
+  if (statusOpen.value) {
+    statusOpen.value = false
+    return
+  }
+  const trigger = statusTriggerRef.value
+  if (trigger) {
+    const rect = trigger.getBoundingClientRect()
+    statusPanelStyle.value = {
+      top: `${rect.bottom + 4}px`,
+      left: `${rect.left}px`,
+      minWidth: `${Math.max(rect.width, 120)}px`,
+    }
+  }
+  statusOpen.value = true
+}
+
+function selectStatus(value) {
+  filters.enableStatus = value
+  statusOpen.value = false
+}
+
+function onScrollClose() {
+  if (statusOpen.value) statusOpen.value = false
+}
+
 // 分页
 const pageSizeOptions = [10, 20, 50]
 const pageSize = ref(10)
@@ -36,6 +73,8 @@ const hasFilter = computed(() => !!keywordEffective.value || filters.enableStatu
 const showForm = ref(false)
 const editingId = ref('')
 const submitting = ref(false)
+// 弹框内的表单错误提示，避免校验失败信息被弹框遮挡
+const formError = ref('')
 const form = ref(defaultForm())
 
 const deleteTarget = ref(null)
@@ -207,11 +246,13 @@ watch(page, () => load())
 function openCreate() {
   editingId.value = ''
   form.value = defaultForm()
+  formError.value = ''
   showForm.value = true
 }
 
 function openEdit(rule) {
   editingId.value = rule.periodicTaskId
+  formError.value = ''
   form.value = {
     title: rule.title || '',
     content: rule.content || '',
@@ -229,6 +270,7 @@ function closeForm() {
   showForm.value = false
   editingId.value = ''
   submitting.value = false
+  formError.value = ''
   formMaskDown.value = false
 }
 
@@ -239,18 +281,30 @@ function onFormMaskUp() {
 
 async function submit() {
   if (submitting.value) return
+  formError.value = ''
   const title = form.value.title.trim()
   const content = form.value.content.trim()
-  if (!title) return showMessage('请填写任务标题')
-  if (!content) return showMessage('请填写任务内容')
-  if (!form.value.startDate) return showMessage('请选择开始日期')
+  if (!title) {
+    formError.value = '请填写任务标题'
+    return
+  }
+  if (!content) {
+    formError.value = '请填写任务内容'
+    return
+  }
+  if (!form.value.startDate) {
+    formError.value = '请选择开始日期'
+    return
+  }
   if (form.value.cycleType === 'WEEKLY' && !form.value.weeklyDay) {
-    return showMessage('请选择每周执行日')
+    formError.value = '请选择每周执行日'
+    return
   }
   if (form.value.cycleType === 'MONTHLY') {
     const day = Number(form.value.monthlyDay)
     if (!Number.isInteger(day) || day < 1 || day > 31) {
-      return showMessage('每月日期需为 1～31 的整数')
+      formError.value = '每月日期需为 1～31 的整数'
+      return
     }
   }
   const payload = {
@@ -273,7 +327,7 @@ async function submit() {
     closeForm()
     await load()
   } catch (e) {
-    showMessage(`保存失败：${e.message}`)
+    formError.value = `保存失败：${e.message}`
   } finally {
     submitting.value = false
   }
@@ -340,12 +394,14 @@ async function confirmDelete() {
 
 function onKeydown(e) {
   if (e.key !== 'Escape') return
-  if (deleteTarget.value) cancelDelete()
+  if (statusOpen.value) statusOpen.value = false
+  else if (deleteTarget.value) cancelDelete()
   else if (showForm.value) closeForm()
 }
 
 onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
+  window.addEventListener('scroll', onScrollClose, true)
   try {
     const [priorityList, tagList] = await Promise.all([priorityApi.list(), tagApi.list()])
     priorities.value = priorityList
@@ -364,6 +420,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', onScrollClose, true)
   if (keywordTimer) clearTimeout(keywordTimer)
 })
 </script>
@@ -383,11 +440,39 @@ onBeforeUnmount(() => {
       </div>
       <div class="filter-item">
         <span class="filter-label">启用状态</span>
-        <select v-model="filters.enableStatus" class="filter-input">
-          <option value="">全部状态</option>
-          <option value="1">启用中</option>
-          <option value="0">已停用</option>
-        </select>
+        <div class="status-select" :class="{ open: statusOpen }">
+          <button
+            ref="statusTriggerRef"
+            type="button"
+            class="status-trigger"
+            aria-haspopup="listbox"
+            :aria-expanded="statusOpen"
+            @click="toggleStatus"
+          >
+            <span v-if="filters.enableStatus === '1'" class="status-pill">启用中</span>
+            <span v-else-if="filters.enableStatus === '0'" class="status-pill off">已停用</span>
+            <span v-else class="status-trigger-text">全部状态</span>
+            <span class="status-arrow" aria-hidden="true"></span>
+          </button>
+
+          <Teleport to="body">
+            <div v-if="statusOpen" class="status-backdrop" @mousedown="statusOpen = false"></div>
+            <div v-if="statusOpen" class="status-panel" role="listbox" :style="statusPanelStyle">
+              <button
+                v-for="opt in STATUS_OPTIONS"
+                :key="opt.value"
+                type="button"
+                class="status-option"
+                :class="{ active: filters.enableStatus === opt.value }"
+                @click="selectStatus(opt.value)"
+              >
+                <span v-if="opt.value === '1'" class="status-pill">启用中</span>
+                <span v-else-if="opt.value === '0'" class="status-pill off">已停用</span>
+                <span v-else class="status-option-text">全部状态</span>
+              </button>
+            </div>
+          </Teleport>
+        </div>
       </div>
       <div class="filter-actions">
         <button type="button" class="filter-btn" @click="resetFilters">重置</button>
@@ -500,10 +585,14 @@ onBeforeUnmount(() => {
 
               <section class="field">
                 <label class="field-label" for="pt-tag">标签</label>
-                <select id="pt-tag" v-model="form.tagId" class="form-input">
-                  <option value="">不设置</option>
-                  <option v-for="t in tags" :key="t.tagId" :value="t.tagId">{{ t.tagName }}</option>
-                </select>
+                <TagMultiSelect
+                  v-model="form.tagId"
+                  :tags="tags"
+                  :multiple="false"
+                  input-id="pt-tag"
+                  placeholder="不设置"
+                  @created="tags = $event"
+                />
               </section>
             </div>
 
@@ -556,6 +645,8 @@ onBeforeUnmount(() => {
               <span>规则预览：{{ formPreview.cycle }}</span>
               <span>下次计划：{{ formPreview.next }}</span>
             </div>
+
+            <p v-if="formError" class="form-error">{{ formError }}</p>
           </div>
 
           <footer class="dialog-footer">
@@ -647,6 +738,99 @@ onBeforeUnmount(() => {
 
 .filter-input:focus {
   border-color: #3b82f6;
+}
+
+.status-select {
+  position: relative;
+}
+
+.status-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  min-width: 120px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #111827;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #d1d5db;
+  border-radius: 6px;
+  outline: none;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.status-trigger:focus,
+.status-select.open .status-trigger {
+  border-color: #3b82f6;
+}
+
+.status-trigger-text {
+  color: #111827;
+}
+
+.status-arrow {
+  width: 0;
+  height: 0;
+  flex-shrink: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid #9ca3af;
+  transition: transform 0.15s;
+}
+
+.status-select.open .status-arrow {
+  transform: rotate(180deg);
+}
+
+.status-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2400;
+}
+
+.status-panel {
+  position: fixed;
+  z-index: 2402;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  animation: fadeIn 0.12s ease-out;
+}
+
+.status-option {
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.status-option:hover {
+  background: #f3f4f6;
+}
+
+.status-option.active {
+  background: #eff6ff;
+}
+
+.status-option-text {
+  font-size: 13px;
+  color: #6b7280;
 }
 
 .filter-actions {
@@ -1005,6 +1189,16 @@ onBeforeUnmount(() => {
   color: #4b5563;
   background: #eff6ff;
   border: 1px solid #bfdbfe;
+  border-radius: 6px;
+}
+
+.form-error {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: #b91c1c;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
   border-radius: 6px;
 }
 

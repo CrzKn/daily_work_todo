@@ -55,6 +55,11 @@ public interface StatsMapper {
     List<StatsDailyCount> selectCompletedDaily(@Param("start") LocalDate start, @Param("end") LocalDate end);
 
     /**
+     * 每日完成任务数（仅按归档时间，不受创建时间限制，包含老任务在区间内归档）
+     */
+    List<StatsDailyCount> selectCompletedDailyByArchive(@Param("start") LocalDate start, @Param("end") LocalDate end);
+
+    /**
      * 标签分布：按任务数降序取前 10，任务的多标签拆开分别计数
      */
     List<StatsNameCount> selectTagDistribution(@Param("start") LocalDate start, @Param("end") LocalDate end);

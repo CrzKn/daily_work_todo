@@ -43,13 +43,17 @@ public class StatsOverview {
         /** 当日新增任务数 */
         private long created;
 
-        /** 当日完成任务数 */
+        /** 当日完成任务数（创建时间 + 归档时间均在区间内） */
         private long completed;
 
-        public DailyTrend(String date, long created, long completed) {
+        /** 当日完成任务数（仅按归档时间，不受创建时间限制，包含老任务在区间内归档） */
+        private long completedByArchive;
+
+        public DailyTrend(String date, long created, long completed, long completedByArchive) {
             this.date = date;
             this.created = created;
             this.completed = completed;
+            this.completedByArchive = completedByArchive;
         }
     }
 

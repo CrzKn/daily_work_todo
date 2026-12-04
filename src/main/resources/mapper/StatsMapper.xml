@@ -94,6 +94,16 @@
         ORDER BY 1 ASC
     </select>
 
+    <!-- 纯按归档时间统计的每日完成数：不受创建时间限制，包含老任务在区间内归档 -->
+    <select id="selectCompletedDailyByArchive" resultType="com.daily_work_todo.dto.StatsDailyCount">
+        SELECT DATE_FORMAT(t.archived_time, '%Y-%m-%d') AS date, COUNT(*) AS value
+        FROM personal_task t
+        WHERE t.archived_time &gt;= #{start}
+          AND t.archived_time &lt; DATE_ADD(#{end}, INTERVAL 1 DAY)
+        GROUP BY DATE_FORMAT(t.archived_time, '%Y-%m-%d')
+        ORDER BY 1 ASC
+    </select>
+
     <!-- tag_id 为逗号分隔的多标签，用 FIND_IN_SET 拆开分别计数 -->
     <select id="selectTagDistribution" resultType="com.daily_work_todo.dto.StatsNameCount">
         SELECT g.tag_name AS name, COUNT(*) AS value
