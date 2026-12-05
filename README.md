@@ -81,13 +81,6 @@ Daily_Work_Todo/
 ├── src/main/resources/
 │   ├── application.yml            # 后端端口、数据源和 MyBatis-Plus 配置
 │   └── mapper/                    # 看板、历史、周期规则、统计等 SQL
-├── sql/
-│   ├── schema.sql.sql             # 完整建库建表及初始字典脚本
-│   ├── history_task.sql           # 历史/归档相关增量变更
-│   ├── deadline_time.sql          # 截止时间字段增量变更
-│   ├── sort_order.sql             # 列内排序字段增量变更
-│   ├── periodic_task.sql          # 周期规则表建表脚本
-│   └── notification.sql           # 通知表建表脚本
 ├── daily_work_todo_front/
 │   ├── src/
 │   │   ├── api/                   # 前端接口封装
@@ -97,7 +90,6 @@ Daily_Work_Todo/
 │   │   └── main.js
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
-├── requirement/                   # 需求文档；部分内容早于当前实现
 ├── docker/                        # Docker 构建所用 Maven 与 Nginx 配置
 ├── docker-compose.yml
 ├── Dockerfile
@@ -105,33 +97,27 @@ Daily_Work_Todo/
 └── pom.xml
 ```
 
-> `requirement/requirement.md` 可用于了解业务背景，但其中部分“实现状态”已经滞后。功能与接口以当前源码为准。
-
 ## 快速开始
 
 以下命令均在项目根目录 `d:\AIprojects\Daily_Work_Todo` 下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
 
 ### 1. 准备 MySQL
 
-准备一个可访问的 MySQL 8.0 实例，然后执行完整初始化脚本：
+准备一个可访问的 MySQL 8.0 实例，创建数据库 `daily_work_todo`（字符集 `utf8mb4`），并完成建表与基础字典初始化。初始化完成后应包含：
 
-```powershell
-mysql -u root -p --default-character-set=utf8mb4 -e "SOURCE d:/AIprojects/Daily_Work_Todo/sql/schema.sql.sql"
-```
+- 六张表：`tags`、`prioritys`、`pt_status`、`personal_task`、`periodic_task`、`notification`；
+- 5 个任务状态和 4 个优先级的基础字典（自动归档依赖固定状态 ID `status_done` 与 `status_archived`，请勿删除）。
 
-如果 MySQL 客户端不在 `PATH` 中，也可以使用 MySQL Workbench、DataGrip 等工具打开并执行 [`schema.sql.sql`](sql/schema.sql.sql)。脚本会：
+建表语句与初始化数据由维护者提供，可通过 [Issue](https://github.com/CrzKn/daily_work_todo/issues) 索取；表结构以实际运行的系统为准。
 
-- 创建 `daily_work_todo` 数据库；
-- 创建 `tags`、`prioritys`、`pt_status`、`personal_task`、`periodic_task`、`notification` 六张表；
-- 初始化 5 个任务状态和 4 个优先级；
-- 保留已有数据，不重复插入相同 ID 或名称的初始字典。
-
-> **已有数据库注意**：`CREATE TABLE IF NOT EXISTS` 不会修改旧表结构。如果你的数据库由早期脚本创建，请先备份，再按实际缺列情况执行 `sql/` 下的增量脚本，并检查：
+> **已有数据库注意**：建表语句不会修改旧表结构。如果你的数据库由早期版本创建，请先备份，再检查以下列是否存在：
 >
-> - `tags`、`prioritys`、`pt_status` 是否有 `delete_status`；
-> - `personal_task` 是否有 `title`；
-> - `pt_status` 是否有 `is_history`；
-> - `personal_task` 是否有 `archived_time`、`deadline_time`、`sort_order`。
+> - `tags`、`prioritys`、`pt_status` 的 `delete_status`；
+> - `personal_task` 的 `title`；
+> - `pt_status` 的 `is_history`；
+> - `personal_task` 的 `archived_time`、`deadline_time`、`sort_order`。
+>
+> 缺失的列需要手动补齐，否则对应功能会报错。
 
 ### 2. 修改后端数据源配置
 
@@ -265,7 +251,7 @@ notification:
 <details>
 <summary><b>全新数据库启动后没有状态或优先级</b></summary>
 
-确认已执行完整的 [`schema.sql.sql`](sql/schema.sql.sql)，并检查连接的是否为同一个数据库。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
+确认已完成数据库初始化，并检查连接的是否为同一个数据库。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
 
 </details>
 
@@ -313,7 +299,7 @@ notification:
 
 <div align="center">
 
-更多历史需求和设计背景可查看 [`requirement.md`](requirement/requirement.md)；如与当前代码冲突，以实际实现为准。
+发现 Bug 或有功能建议？欢迎提交 [Issue](https://github.com/CrzKn/daily_work_todo/issues)。
 
 [返回顶部](#daily-work-todo)
 
