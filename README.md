@@ -1,30 +1,66 @@
+<div align="center">
+
 # Daily Work Todo
 
-一个前后端分离的个人任务管理系统。后端使用 Spring Boot、MyBatis-Plus 和 MySQL，前端使用 Vue 3 与 Vite，统计图使用 ECharts。
+**一个前后端分离的个人任务管理系统**
 
-当前系统为**单用户、无登录鉴权**设计，适合在本机或可信内网使用。
+Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、归档、统计与站内通知。
 
-## 功能一览
+[![Version](https://img.shields.io/badge/version-0.0.1-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
+[![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Vue](https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com/)
 
-- **任务看板**：按任务状态分列展示；支持新建、查看、编辑、删除、拖拽流转、同列手动排序、列分页加载和列收起。
-- **任务筛选**：支持关键字、优先级、多标签、截止日期筛选；筛选、分页和排序在后端 SQL 中完成。
-- **截止时间**：新建或编辑时可设置、清除截止时间；逾期任务显示标记，支持今日到期、已逾期、未来 7 天筛选。
-- **批量操作**：支持批量改状态、优先级、标签，以及批量删除；已归档任务支持单条或批量恢复。
-- **周期任务**：支持每日、每周、每月规则，启用/停用、软删除、待补生成、手动补生成和失败重试；生成后的任务与规则相互独立。
-- **已归档任务**：按归档时间倒序查看，支持筛选、分页、只读详情和恢复到非历史状态。
-- **统计**：按近 7 天、近 30 天、本月或自定义日期范围统计任务新增、完成、状态分布、逾期、标签分布和周期规则生成情况。
-- **站内通知**：临近截止、已逾期、周期任务生成成功或失败时生成通知；支持未读角标、单条已读和全部已读。
-- **设置**：标签、任务状态、优先级维护，以及 JSON 数据导入导出。
-- **页面状态保持**：通过 URL hash 保留当前模块及设置子页面，刷新或浏览器前进/后退时可恢复。
+[![Stars](https://img.shields.io/github/stars/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/stargazers)
+[![Forks](https://img.shields.io/github/forks/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/forks)
+[![Last Commit](https://img.shields.io/github/last-commit/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/commits/master)
+[![Issues](https://img.shields.io/github/issues/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/issues)
 
-## 技术栈与版本要求
+</div>
 
-| 部分 | 技术 | 版本/说明 |
+> **注意**：当前系统为**单用户、无登录鉴权**设计，适合在本机或可信内网使用。
+
+---
+
+## 目录
+
+- [功能特性](#功能特性)
+- [技术栈](#技术栈)
+- [项目结构](#项目结构)
+- [快速开始](#快速开始)
+- [定时任务与配置](#定时任务与配置)
+- [数据导入导出](#数据导入导出)
+- [常见问题](#常见问题)
+- [开发约定](#开发约定)
+- [版本信息](#版本信息)
+
+---
+
+## 功能特性
+
+| 模块 | 能力 |
+|---|---|
+| **任务看板** | 按状态分列展示；新建、查看、编辑、删除、拖拽流转、同列手动排序、列分页加载和列收起 |
+| **任务筛选** | 关键字、优先级、多标签、截止日期筛选；筛选、分页和排序在后端 SQL 中完成 |
+| **截止时间** | 新建/编辑时可设置或清除截止时间；逾期标记，支持今日到期、已逾期、未来 7 天筛选 |
+| **批量操作** | 批量改状态、优先级、标签，批量删除；已归档任务支持单条或批量恢复 |
+| **周期任务** | 每日/每周/每月规则，启用与停用、软删除、待补生成、手动补生成和失败重试；生成后的任务与规则相互独立 |
+| **已归档任务** | 按归档时间倒序查看，支持筛选、分页、只读详情和恢复到非历史状态 |
+| **统计** | 近 7 天、近 30 天、本月或自定义范围，统计新增、完成、状态分布、逾期、标签分布和周期规则生成情况 |
+| **站内通知** | 临近截止、已逾期、周期任务生成成功或失败时生成通知；未读角标、单条已读和全部已读 |
+| **设置** | 标签、任务状态、优先级维护，以及 JSON 数据导入导出 |
+| **页面状态保持** | 通过 URL hash 保留当前模块及设置子页面，刷新或浏览器前进/后退时可恢复 |
+
+## 技术栈
+
+| 部分 | 技术 | 版本 / 说明 |
 |---|---|---|
 | 后端 | Java、Spring Boot、MyBatis-Plus | Java 17；Spring Boot 4.1.2；MyBatis-Plus 3.5.16 |
 | 数据库 | MySQL | 已按 MySQL 8.0 验证；使用 `FIND_IN_SET`、`DATE_ADD` 等 MySQL 语法 |
 | 前端 | Vue、Vite、ECharts | Vue 3.5；Vite 8；ECharts 6 |
-| Node.js | 见 `daily_work_todo_front/package.json` | `^22.18.0` 或 `>=24.12.0` |
+| Node.js | 见 [`daily_work_todo_front/package.json`](daily_work_todo_front/package.json) | `^22.18.0` 或 `>=24.12.0` |
 | 构建 | Maven Wrapper、npm | 无需单独安装 Maven 即可使用 `mvnw.cmd` |
 
 后端服务默认端口为 **38080**，前端开发服务器默认使用 Vite 端口；开发环境将 `/api` 代理到 `http://localhost:38080`，并去掉 `/api` 前缀。
@@ -71,7 +107,7 @@ Daily_Work_Todo/
 
 > `requirement/requirement.md` 可用于了解业务背景，但其中部分“实现状态”已经滞后。功能与接口以当前源码为准。
 
-## 本地开发快速开始
+## 快速开始
 
 以下命令均在项目根目录 `d:\AIprojects\Daily_Work_Todo` 下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
 
@@ -83,23 +119,23 @@ Daily_Work_Todo/
 mysql -u root -p --default-character-set=utf8mb4 -e "SOURCE d:/AIprojects/Daily_Work_Todo/sql/schema.sql.sql"
 ```
 
-如果 MySQL 客户端不在 `PATH` 中，也可以使用 MySQL Workbench、DataGrip 等工具打开并执行 [schema.sql.sql](sql/schema.sql.sql)。脚本会：
+如果 MySQL 客户端不在 `PATH` 中，也可以使用 MySQL Workbench、DataGrip 等工具打开并执行 [`schema.sql.sql`](sql/schema.sql.sql)。脚本会：
 
 - 创建 `daily_work_todo` 数据库；
 - 创建 `tags`、`prioritys`、`pt_status`、`personal_task`、`periodic_task`、`notification` 六张表；
 - 初始化 5 个任务状态和 4 个优先级；
 - 保留已有数据，不重复插入相同 ID 或名称的初始字典。
 
-**已有数据库注意：**`CREATE TABLE IF NOT EXISTS` 不会修改旧表结构。如果你的数据库由早期脚本创建，请先备份，再按实际缺列情况执行 `sql/` 下的增量脚本，并检查：
-
-- `tags`、`prioritys`、`pt_status` 是否有 `delete_status`；
-- `personal_task` 是否有 `title`；
-- `pt_status` 是否有 `is_history`；
-- `personal_task` 是否有 `archived_time`、`deadline_time`、`sort_order`。
+> **已有数据库注意**：`CREATE TABLE IF NOT EXISTS` 不会修改旧表结构。如果你的数据库由早期脚本创建，请先备份，再按实际缺列情况执行 `sql/` 下的增量脚本，并检查：
+>
+> - `tags`、`prioritys`、`pt_status` 是否有 `delete_status`；
+> - `personal_task` 是否有 `title`；
+> - `pt_status` 是否有 `is_history`；
+> - `personal_task` 是否有 `archived_time`、`deadline_time`、`sort_order`。
 
 ### 2. 修改后端数据源配置
 
-打开 [application.yml](src/main/resources/application.yml)，按本机 MySQL 实际情况修改：
+打开 [`application.yml`](src/main/resources/application.yml)，按本机 MySQL 实际情况修改：
 
 ```yaml
 spring:
@@ -207,34 +243,52 @@ notification:
 - **覆盖导入（overwrite）**：先物理清空全部任务和周期规则，再导入文件内容；页面会二次确认，操作不可恢复。
 - 导入任务会保留创建、更新、归档、截止时间及排序值；周期规则的生成执行记录会重置。
 
-覆盖导入前建议先导出当前数据，并另行备份 MySQL。
+> 覆盖导入前建议先导出当前数据，并另行备份 MySQL。
 
 ## 常见问题
 
-### 前端页面能打开，但列表加载失败
+<details>
+<summary><b>前端页面能打开，但列表加载失败</b></summary>
 
 确认后端已在 38080 端口启动，且 `application.yml` 中的数据库连接、用户名和密码正确。可直接请求 `http://localhost:38080/ptStatus/list` 检查。
 
-### 端口被占用
+</details>
+
+<details>
+<summary><b>端口被占用</b></summary>
 
 - 后端端口可通过 `server.port` 或 `SERVER_PORT` 修改；修改后也要同步调整 `daily_work_todo_front/vite.config.js` 中的代理目标。
 - 前端端口可通过 `npm.cmd run dev -- --port 3000` 指定，然后访问终端提示的新地址。
 
-### 全新数据库启动后没有状态或优先级
+</details>
 
-确认已执行完整的 [schema.sql.sql](sql/schema.sql.sql)，并检查连接的是否为同一个数据库。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
+<details>
+<summary><b>全新数据库启动后没有状态或优先级</b></summary>
 
-### 已完成任务没有自动进入归档列表
+确认已执行完整的 [`schema.sql.sql`](sql/schema.sql.sql)，并检查连接的是否为同一个数据库。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
+
+</details>
+
+<details>
+<summary><b>已完成任务没有自动进入归档列表</b></summary>
 
 当前自动归档逻辑只处理固定 ID `status_done`，并将其转为固定 ID `status_archived`；归档列表也只查询 `status_archived`。请保留这两个状态 ID，或同时调整后端固定逻辑。
 
-### 修改了状态名称后，部分行为不一致
+</details>
+
+<details>
+<summary><b>修改了状态名称后，部分行为不一致</b></summary>
 
 状态名称可在设置页面修改，但上述自动归档、归档列表和周期任务默认状态依赖固定状态 ID，而不是状态名称。删除这些固定状态可能导致相关功能不符合预期。
 
-### 截止时间保存报错
+</details>
+
+<details>
+<summary><b>截止时间保存报错</b></summary>
 
 新建任务的截止时间必须严格晚于当前时间。编辑已有任务时，如果未修改原截止时间，即使它已经过期，也可以保存其他字段；如果改成非空的新截止时间，则新时间仍必须晚于当前时间。清除截止时间不受此限制。
+
+</details>
 
 ## 开发约定
 
@@ -245,4 +299,22 @@ notification:
 - 前端没有引入 Vue Router 和 UI 组件库，页面切换基于 hash 和动态组件。
 - 统计页及其图表依赖采用异步加载，ECharts 会形成独立分包。
 
-更多历史需求和设计背景可查看 [requirement.md](requirement/requirement.md)；如与当前代码冲突，以实际实现为准。
+## 版本信息
+
+| 项目 | 值 |
+|---|---|
+| 当前版本 | `0.0.1`（对应 [`pom.xml`](pom.xml) 中的 `0.0.1-SNAPSHOT`） |
+| 默认分支 | `master` |
+| 仓库地址 | <https://github.com/CrzKn/daily_work_todo> |
+
+版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程。
+
+---
+
+<div align="center">
+
+更多历史需求和设计背景可查看 [`requirement.md`](requirement/requirement.md)；如与当前代码冲突，以实际实现为准。
+
+[返回顶部](#daily-work-todo)
+
+</div>
