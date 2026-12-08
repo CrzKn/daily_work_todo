@@ -46,7 +46,7 @@ public class PeriodicTask implements Serializable {
     private String priorityId;
 
     /**
-     * 周期类型：DAILY 每日、WEEKLY 每周、MONTHLY 每月
+     * 周期类型：DAILY 每日、WEEKLY 每周、MONTHLY 每月、CRON 自定义 cron
      */
     private String cycleType;
 
@@ -59,6 +59,11 @@ public class PeriodicTask implements Serializable {
      * 每月执行日：1-31
      */
     private Integer monthlyDay;
+
+    /**
+     * cron 表达式：cycleType=CRON 时必填，支持 5 位（分 时 日 月 周）或 6 位（秒 分 时 日 月 周）
+     */
+    private String cronExpression;
 
     /**
      * 开始日期

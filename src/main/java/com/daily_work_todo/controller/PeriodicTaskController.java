@@ -1,5 +1,6 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.common.CronExpressionUtils;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
@@ -21,7 +22,8 @@ public class PeriodicTaskController {
     private static final String CYCLE_DAILY = "DAILY";
     private static final String CYCLE_WEEKLY = "WEEKLY";
     private static final String CYCLE_MONTHLY = "MONTHLY";
-    private static final Set<String> CYCLE_TYPES = Set.of(CYCLE_DAILY, CYCLE_WEEKLY, CYCLE_MONTHLY);
+    private static final String CYCLE_CRON = "CRON";
+    private static final Set<String> CYCLE_TYPES = Set.of(CYCLE_DAILY, CYCLE_WEEKLY, CYCLE_MONTHLY, CYCLE_CRON);
 
     @Autowired
     private PeriodicTaskService periodicTaskService;
@@ -74,6 +76,7 @@ public class PeriodicTaskController {
                 .set(PeriodicTask::getCycleType, rule.getCycleType())
                 .set(PeriodicTask::getWeeklyDay, rule.getWeeklyDay())
                 .set(PeriodicTask::getMonthlyDay, rule.getMonthlyDay())
+                .set(PeriodicTask::getCronExpression, rule.getCronExpression())
                 .set(PeriodicTask::getStartDate, rule.getStartDate())
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
@@ -163,11 +166,17 @@ public class PeriodicTaskController {
             rule.setTitle(rule.getTitle().trim());
         }
         rule.setContent(rule.getContent() == null ? "" : rule.getContent().trim());
+        if (rule.getCronExpression() != null) {
+            rule.setCronExpression(rule.getCronExpression().trim());
+        }
         if (!CYCLE_WEEKLY.equals(rule.getCycleType())) {
             rule.setWeeklyDay(null);
         }
         if (!CYCLE_MONTHLY.equals(rule.getCycleType())) {
             rule.setMonthlyDay(null);
+        }
+        if (!CYCLE_CRON.equals(rule.getCycleType())) {
+            rule.setCronExpression(null);
         }
     }
 
@@ -187,6 +196,10 @@ public class PeriodicTaskController {
         }
         if (CYCLE_MONTHLY.equals(rule.getCycleType())
                 && (rule.getMonthlyDay() == null || rule.getMonthlyDay() < 1 || rule.getMonthlyDay() > 31)) {
+            return false;
+        }
+        if (CYCLE_CRON.equals(rule.getCycleType())
+                && CronExpressionUtils.parse(rule.getCronExpression()) == null) {
             return false;
         }
         return true;

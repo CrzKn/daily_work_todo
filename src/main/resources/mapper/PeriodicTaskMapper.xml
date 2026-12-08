@@ -23,7 +23,7 @@
 
     <select id="selectRules" resultType="com.daily_work_todo.entity.PeriodicTask">
         SELECT t.periodic_task_id, t.title, t.content, t.tag_id, t.priority_id, t.cycle_type,
-               t.weekly_day, t.monthly_day, t.start_date, t.enable_status,
+               t.weekly_day, t.monthly_day, t.cron_expression, t.start_date, t.enable_status,
                t.last_generate_date, t.last_generate_task_id, t.last_fail_date,
                t.delete_status, t.created_time, t.updated_time
         FROM periodic_task t

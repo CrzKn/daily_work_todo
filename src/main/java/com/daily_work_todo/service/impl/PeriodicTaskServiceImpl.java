@@ -1,6 +1,7 @@
 package com.daily_work_todo.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.daily_work_todo.common.CronExpressionUtils;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
@@ -32,6 +33,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     private static final String CYCLE_DAILY = "DAILY";
     private static final String CYCLE_WEEKLY = "WEEKLY";
     private static final String CYCLE_MONTHLY = "MONTHLY";
+    private static final String CYCLE_CRON = "CRON";
     // 周期任务生成的实例默认落到"待办"状态
     private static final String DEFAULT_STATUS_ID = "status_todo";
     // 单条规则单次补生成的上限，避免异常数据导致长时间循环
@@ -308,6 +310,9 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
             }
             return nextMonthly(base, rule.getMonthlyDay());
         }
+        if (CYCLE_CRON.equals(cycleType)) {
+            return CronExpressionUtils.nextFireDate(CronExpressionUtils.parse(rule.getCronExpression()), base);
+        }
         return null;
     }
 
@@ -324,6 +329,10 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         }
         if (CYCLE_MONTHLY.equals(cycleType)) {
             return nextMonthly(current.plusDays(1), rule.getMonthlyDay());
+        }
+        if (CYCLE_CRON.equals(cycleType)) {
+            return CronExpressionUtils.nextFireDate(
+                    CronExpressionUtils.parse(rule.getCronExpression()), current.plusDays(1));
         }
         return null;
     }

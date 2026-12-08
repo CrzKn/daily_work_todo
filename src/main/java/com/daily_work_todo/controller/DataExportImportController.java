@@ -148,6 +148,7 @@ public class DataExportImportController {
         pe.setCycleType(pt.getCycleType());
         pe.setWeeklyDay(pt.getWeeklyDay());
         pe.setMonthlyDay(pt.getMonthlyDay());
+        pe.setCronExpression(pt.getCronExpression());
         pe.setStartDate(pt.getStartDate());
         pe.setEnableStatus(pt.getEnableStatus());
         return pe;
@@ -406,6 +407,7 @@ public class DataExportImportController {
         pt.setCycleType(pe.getCycleType());
         pt.setWeeklyDay(pe.getWeeklyDay());
         pt.setMonthlyDay(pe.getMonthlyDay());
+        pt.setCronExpression(pe.getCronExpression());
         pt.setStartDate(pe.getStartDate() != null ? pe.getStartDate() : LocalDate.now());
         pt.setEnableStatus(pe.getEnableStatus() != null ? pe.getEnableStatus() : 1);
 
@@ -535,6 +537,7 @@ public class DataExportImportController {
         private String cycleType;
         private Integer weeklyDay;
         private Integer monthlyDay;
+        private String cronExpression;
         private LocalDate startDate;
         private Integer enableStatus;
 
@@ -552,6 +555,8 @@ public class DataExportImportController {
         public void setWeeklyDay(Integer v) { this.weeklyDay = v; }
         public Integer getMonthlyDay() { return monthlyDay; }
         public void setMonthlyDay(Integer v) { this.monthlyDay = v; }
+        public String getCronExpression() { return cronExpression; }
+        public void setCronExpression(String v) { this.cronExpression = v; }
         public LocalDate getStartDate() { return startDate; }
         public void setStartDate(LocalDate v) { this.startDate = v; }
         public Integer getEnableStatus() { return enableStatus; }

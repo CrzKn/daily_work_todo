@@ -81,6 +81,12 @@ const deleteTarget = ref(null)
 const formMaskDown = ref(false)
 
 const WEEK_TEXT = ['一', '二', '三', '四', '五', '六', '日']
+// cron 字段支持的月份/星期英文缩写（与后端 Spring CronExpression 一致）
+const CRON_MONTH_NAMES = {
+  JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6,
+  JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12,
+}
+const CRON_DOW_NAMES = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 }
 
 function pad(n) {
   return String(n).padStart(2, '0')
@@ -127,7 +133,180 @@ function nextMonthly(base, day) {
   return null
 }
 
+function cronValue(token, names) {
+  const upper = String(token).toUpperCase()
+  if (names && Object.prototype.hasOwnProperty.call(names, upper)) return names[upper]
+  return /^\d+$/.test(upper) ? Number(upper) : NaN
+}
+
+// 解析单个 cron 字段为取值集合；allowAny 表示该字段允许用 ? 占位
+function parseCronField(field, min, max, names, allowAny) {
+  if (!field) return null
+  const values = new Set()
+  for (const segment of field.split(',')) {
+    if (!segment) return null
+    const parts = segment.split('/')
+    if (parts.length > 2) return null
+    const rangePart = parts[0]
+    const step = parts.length === 2 ? Number(parts[1]) : 1
+    if (!Number.isInteger(step) || step < 1) return null
+    let start
+    let end
+    if (rangePart === '*' || (allowAny && rangePart === '?')) {
+      start = min
+      end = max
+    } else if (rangePart.includes('-')) {
+      const bounds = rangePart.split('-')
+      if (bounds.length !== 2) return null
+      start = cronValue(bounds[0], names)
+      end = cronValue(bounds[1], names)
+    } else {
+      start = cronValue(rangePart, names)
+      // 「5/10」表示从 5 起按步长取到上限
+      end = parts.length === 2 ? max : start
+    }
+    if (!Number.isInteger(start) || !Number.isInteger(end)) return null
+    if (start < min || end > max || start > end) return null
+    for (let v = start; v <= end; v += step) values.add(v)
+  }
+  return values
+}
+
+// 解析 cron 表达式：支持 5 位（分 时 日 月 周）与 6 位（秒 分 时 日 月 周）
+function parseCron(expression) {
+  const fields = String(expression || '').trim().split(/\s+/).filter(Boolean)
+  if (fields.length !== 5 && fields.length !== 6) return null
+  const list = fields.length === 5 ? ['0', ...fields] : fields
+  const [second, minute, hour, dayOfMonth, month, dayOfWeek] = list
+  const seconds = parseCronField(second, 0, 59, null, false)
+  const minutes = parseCronField(minute, 0, 59, null, false)
+  const hours = parseCronField(hour, 0, 23, null, false)
+  const months = parseCronField(month, 1, 12, CRON_MONTH_NAMES, false)
+  const weeks = parseCronField(dayOfWeek, 0, 7, CRON_DOW_NAMES, true)
+  const dayParts = dayOfMonth.split(',')
+  const lastDayOfMonth = dayParts.some((part) => part.toUpperCase() === 'L')
+  const dayExpr = dayParts.filter((part) => part.toUpperCase() !== 'L').join(',')
+  const days = dayExpr ? parseCronField(dayExpr, 1, 31, null, true) : new Set()
+  if (!seconds || !minutes || !hours || !months || !weeks || !days) return null
+  if (days.size === 0 && !lastDayOfMonth) return null
+  // cron 中 0 和 7 都表示周日
+  if (weeks.has(7)) weeks.add(0)
+  return {
+    seconds,
+    minutes,
+    hours,
+    days,
+    months,
+    weeks,
+    lastDayOfMonth,
+    dayRestricted: dayOfMonth !== '*' && dayOfMonth !== '?',
+    weekRestricted: dayOfWeek !== '*' && dayOfWeek !== '?',
+  }
+}
+
+function daysInMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
+}
+
+function cronDateMatches(cron, date) {
+  if (!cron.months.has(date.getMonth() + 1)) return false
+  const dayMatch =
+    (cron.lastDayOfMonth && date.getDate() === daysInMonth(date)) || cron.days.has(date.getDate())
+  if (cron.dayRestricted) return dayMatch
+  if (cron.weekRestricted) return cron.weeks.has(date.getDay())
+  return true
+}
+
+// 按日期粒度预览：从 max(开始日期, 今天) 起找第一个命中 cron 的日期
+function cronNextPlanDate(rule) {
+  const cron = parseCron(rule.cronExpression)
+  if (!cron) return null
+  const today = todayDate()
+  let base = fromDateStr(rule.startDate) || today
+  if (base < today) base = today
+  for (let i = 0; i < 1830; i++) {
+    const date = addDays(base, i)
+    if (cronDateMatches(cron, date)) return date
+  }
+  return null
+}
+
+const CRON_DOW_TEXT = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+
+function cronStep(field) {
+  const match = String(field || '').match(/\/(\d+)$/)
+  return match ? Number(match[1]) : null
+}
+
+// 把升序数字压缩成区间文案，如 [1,2,3,5] -> ['周一 - 周三', '周五']
+function compressRuns(values, label = (v) => String(v)) {
+  const runs = []
+  for (const value of values) {
+    const last = runs[runs.length - 1]
+    if (last && value === last[1] + 1) last[1] = value
+    else runs.push([value, value])
+  }
+  return runs.map(([start, end]) => (start === end ? label(start) : `${label(start)} - ${label(end)}`))
+}
+
+function describeCronTime(seconds, minutes, hours) {
+  const ss = [...seconds].sort((a, b) => a - b)
+  const ms = [...minutes].sort((a, b) => a - b)
+  const hs = [...hours].sort((a, b) => a - b)
+  // 只保留有意义到秒的时刻，避免「每天 9:00:00」这类干扰
+  const secSuffix = ss.length === 1 && ss[0] !== 0 ? `:${pad(ss[0])}` : ''
+  if (hs.length === 24 && ms.length === 60) return '每分钟'
+  if (hs.length === 24) {
+    if (ms.length === 1) return ms[0] === 0 ? '每小时' : `每小时第 ${ms[0]} 分`
+    return `每小时的 ${ms.join('、')} 分`
+  }
+  if (hs.length * ms.length <= 10) {
+    const points = []
+    for (const h of hs) for (const m of ms) points.push(`${h}:${pad(m)}${secSuffix}`)
+    return points.join('、')
+  }
+  const minuteText = ms.length === 1 ? ` 第 ${ms[0]} 分` : ''
+  return `${hs[0]} 点 - ${hs[hs.length - 1]} 点${minuteText}`
+}
+
+// 把 cron 表达式翻译成中文说明，如 0 9 * * 1-5 -> 周一 - 周五 9:00
+function describeCron(expression) {
+  const cron = parseCron(expression)
+  if (!cron) return ''
+  const fields = String(expression || '').trim().split(/\s+/).filter(Boolean)
+  const [, , , dayField, monthField, weekField] = fields.length === 5 ? ['0', ...fields] : fields
+  const parts = []
+
+  const monthStep = cronStep(monthField)
+  if (monthField !== '*' && monthField !== '?' && !monthStep) {
+    const months = [...cron.months].sort((a, b) => a - b)
+    if (months.length < 12) parts.push(`${compressRuns(months).join('、')} 月`)
+  } else if (monthStep) {
+    parts.push(`每隔 ${monthStep} 个月`)
+  }
+
+  const weekDays = [...new Set([...cron.weeks].map((v) => (v === 7 ? 0 : v)))].sort((a, b) => a - b)
+  const weekStep = cronStep(weekField)
+  if (cron.weekRestricted && weekStep) {
+    parts.push(`每隔 ${weekStep} 天`)
+  } else if (cron.weekRestricted && weekDays.length < 7) {
+    parts.push(compressRuns(weekDays, (v) => CRON_DOW_TEXT[v]).join('、'))
+  } else if (cron.dayRestricted) {
+    const dayStep = cronStep(dayField)
+    const days = [...cron.days].sort((a, b) => a - b)
+    if (cron.lastDayOfMonth && !dayStep) parts.push('每月最后一天')
+    else if (dayStep) parts.push(`每隔 ${dayStep} 天`)
+    else parts.push(`每月 ${compressRuns(days).join('、')} 日`)
+  } else {
+    parts.push('每天')
+  }
+
+  parts.push(describeCronTime(cron.seconds, cron.minutes, cron.hours))
+  return parts.filter(Boolean).join(' ')
+}
+
 function calcNextPlanDate(rule) {
+  if (rule.cycleType === 'CRON') return cronNextPlanDate(rule)
   const today = todayDate()
   let base = fromDateStr(rule.startDate) || today
   if (base < today) base = today
@@ -156,6 +335,7 @@ function cycleLabel(rule) {
   if (rule.cycleType === 'DAILY') return '每天'
   if (rule.cycleType === 'WEEKLY') return `每周${WEEK_TEXT[Number(rule.weeklyDay) - 1] || ''}`
   if (rule.cycleType === 'MONTHLY') return `每月 ${Number(rule.monthlyDay)} 日`
+  if (rule.cycleType === 'CRON') return `自定义 ${rule.cronExpression || ''}`.trim()
   return '—'
 }
 
@@ -188,6 +368,7 @@ function defaultForm() {
     startDate: toDateStr(today),
     weeklyDay: isoWeekday(today),
     monthlyDay: today.getDate(),
+    cronExpression: '0 9 * * 1-5',
   }
 }
 
@@ -198,6 +379,12 @@ const formPreview = computed(() => {
     cycle: cycleLabel(rule),
     next: next ? toDateStr(next) : '—',
   }
+})
+
+// cron 表达式的中文说明，输入过程中实时更新
+const cronReadable = computed(() => {
+  if (form.value.cycleType !== 'CRON') return ''
+  return describeCron(form.value.cronExpression)
 })
 
 function showMessage(text) {
@@ -262,6 +449,7 @@ function openEdit(rule) {
     startDate: formatDateOnly(rule.startDate),
     weeklyDay: rule.weeklyDay || isoWeekday(todayDate()),
     monthlyDay: rule.monthlyDay || todayDate().getDate(),
+    cronExpression: rule.cronExpression || '0 9 * * 1-5',
   }
   showForm.value = true
 }
@@ -303,6 +491,17 @@ async function submit() {
       return
     }
   }
+  if (form.value.cycleType === 'CRON') {
+    const cron = parseCron(form.value.cronExpression)
+    if (!cron) {
+      formError.value = 'cron 表达式无效，示例：0 9 * * 1-5（工作日 09:00）、0 9 1 * ?（每月 1 日）'
+      return
+    }
+    if (cron.dayRestricted && cron.weekRestricted) {
+      formError.value = 'cron 的「日」与「周」不能同时指定，请用 ? 占位其中一个'
+      return
+    }
+  }
   const payload = {
     title,
     content,
@@ -312,6 +511,7 @@ async function submit() {
     startDate: form.value.startDate,
     weeklyDay: form.value.cycleType === 'WEEKLY' ? Number(form.value.weeklyDay) : null,
     monthlyDay: form.value.cycleType === 'MONTHLY' ? Number(form.value.monthlyDay) : null,
+    cronExpression: form.value.cycleType === 'CRON' ? form.value.cronExpression.trim() : null,
   }
   submitting.value = true
   try {
@@ -607,7 +807,26 @@ onBeforeUnmount(() => {
                   <input v-model="form.cycleType" type="radio" value="MONTHLY" />
                   <span>每月</span>
                 </label>
+                <label class="radio-item">
+                  <input v-model="form.cycleType" type="radio" value="CRON" />
+                  <span>自定义 cron</span>
+                </label>
               </div>
+            </section>
+
+            <section v-if="form.cycleType === 'CRON'" class="field">
+              <label class="field-label" for="pt-cron">cron 表达式</label>
+              <input
+                id="pt-cron"
+                v-model="form.cronExpression"
+                class="form-input"
+                maxlength="100"
+                placeholder="0 9 * * 1-5"
+              />
+              <p v-if="cronReadable" class="cron-readable">{{ cronReadable }}</p>
+              <p class="field-tip">
+                格式「分 时 日 月 周」或「秒 分 时 日 月 周」，示例：0 9 * * 1-5（工作日 09:00）、0 9 1 * ?（每月 1 日）、0 9 ? * MON-FRI（同工作日）。按日期生成，每天最多一条。
+              </p>
             </section>
 
             <div class="field-row">
@@ -1130,6 +1349,23 @@ onBeforeUnmount(() => {
   font-size: 12px;
   font-weight: 500;
   color: var(--text-muted);
+}
+
+.field-tip {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+.cron-readable {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 6px;
 }
 
 .form-input,
