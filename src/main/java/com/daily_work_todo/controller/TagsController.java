@@ -2,6 +2,7 @@ package com.daily_work_todo.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.entity.Tags;
 import com.daily_work_todo.service.TagsService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,5 +68,27 @@ public class TagsController {
         return tagsService.lambdaQuery()
                 .eq(Tags::getDeleteStatus, 0)
                 .list();
+    }
+
+    /**
+     * 分页查询标签（仅查询 deleteStatus 为 0 的数据）。
+     * 未配置 MyBatis-Plus 分页插件，这里用 count + LIMIT/OFFSET 实现，并按主键升序保证翻页稳定。
+     */
+    @GetMapping("/page")
+    public PageResult<Tags> page(@RequestParam(defaultValue = "1") long page,
+                                 @RequestParam(defaultValue = "10") long size) {
+        long normalizedPage = Math.max(1, page);
+        long normalizedSize = Math.min(100, Math.max(1, size));
+        long total = tagsService.lambdaQuery()
+                .eq(Tags::getDeleteStatus, 0)
+                .count();
+        List<Tags> records = total == 0
+                ? List.of()
+                : tagsService.lambdaQuery()
+                        .eq(Tags::getDeleteStatus, 0)
+                        .orderByAsc(Tags::getTagId)
+                        .last("LIMIT " + normalizedSize + " OFFSET " + (normalizedPage - 1) * normalizedSize)
+                        .list();
+        return PageResult.of(total, records, normalizedPage, normalizedSize);
     }
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -8,6 +8,9 @@ const props = defineProps({
   api: { type: Object, required: true },
   showCreate: { type: Boolean, default: true },
   useModalForValidation: { type: Boolean, default: false },
+  // 开启后走服务端分页（api.page），关闭时沿用 api.list 全量加载
+  paginated: { type: Boolean, default: false },
+  pageSize: { type: Number, default: 10 },
 })
 
 const rows = ref([])
@@ -15,9 +18,13 @@ const form = ref(buildEmptyForm())
 const editingId = ref('')
 const editDraft = ref(null)
 const loading = ref(false)
+const page = ref(1)
+const total = ref(0)
 const message = ref({ type: '', text: '' })
 const modalOpen = ref(false)
 const modalText = ref('')
+
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / props.pageSize)))
 
 function openModal(text) {
   modalText.value = text
@@ -86,12 +93,34 @@ function handleInput(target, field, event) {
 async function loadList() {
   loading.value = true
   try {
-    rows.value = await props.api.list()
+    if (props.paginated) {
+      const result = await props.api.page({ page: page.value, size: props.pageSize })
+      rows.value = result.records || []
+      total.value = result.total || 0
+      // 删除或筛选导致当前页为空时回退到最后一页
+      if (!rows.value.length && page.value > 1) {
+        page.value = Math.max(1, Math.ceil(total.value / props.pageSize))
+        const fallback = await props.api.page({ page: page.value, size: props.pageSize })
+        rows.value = fallback.records || []
+        total.value = fallback.total || 0
+      }
+    } else {
+      const list = await props.api.list()
+      rows.value = list || []
+      total.value = rows.value.length
+    }
   } catch (e) {
     showMessage('error', `加载列表失败：${e.message}`)
   } finally {
     loading.value = false
   }
+}
+
+function goToPage(target) {
+  if (!props.paginated || loading.value) return
+  if (target < 1 || target > totalPages.value || target === page.value) return
+  page.value = target
+  loadList()
 }
 
 function resetForm() {
@@ -267,6 +296,20 @@ onMounted(loadList)
           </tbody>
         </table>
       </div>
+      <div v-if="paginated" class="pager">
+        <span class="pager-info">共 {{ total }} 条，第 {{ page }} / {{ totalPages }} 页</span>
+        <button type="button" class="pager-btn" :disabled="page <= 1 || loading" @click="goToPage(page - 1)">
+          上一页
+        </button>
+        <button
+          type="button"
+          class="pager-btn"
+          :disabled="page >= totalPages || loading"
+          @click="goToPage(page + 1)"
+        >
+          下一页
+        </button>
+      </div>
     </section>
 
     <Teleport to="body">
@@ -320,6 +363,42 @@ onMounted(loadList)
 .loading {
   font-weight: 400;
   color: var(--text-muted);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.pager-info {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.pager-btn {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pager-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.pager-btn:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .message {

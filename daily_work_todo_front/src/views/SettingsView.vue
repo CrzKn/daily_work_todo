@@ -42,11 +42,32 @@ const sectionComponents = {
   appearance: ThemeSettings,
 }
 
+// 任务状态管理默认隐藏，输入密码后解锁；仅控制前端入口，不构成安全鉴权
+const STATUS_MANAGER_PASSWORD = 'admin'
+const STATUS_UNLOCK_KEY = 'dwt:statusManagerUnlocked'
+
+function readStatusUnlocked() {
+  try {
+    return window.sessionStorage.getItem(STATUS_UNLOCK_KEY) === '1'
+  } catch (e) {
+    return false
+  }
+}
+
+const statusUnlocked = ref(readStatusUnlocked())
+const statusPassword = ref('')
+const statusPasswordError = ref('')
+const visibleSections = computed(() =>
+  sections.filter((section) => section.id !== 'status' || statusUnlocked.value),
+)
+
 // 子页面记录在 hash 中（如 #/settings/status）；
 // hash 丢失时回退到本标签页上次访问的子页面
 const STORAGE_KEY = 'dwt:settingsSection'
 
 function isSectionId(id) {
+  // 未解锁时，即使 hash 指向状态管理也回落到默认子页面
+  if (id === 'status' && !statusUnlocked.value) return false
   return sections.some((s) => s.id === id)
 }
 
@@ -79,11 +100,38 @@ const activeSection = ref(initialSectionId())
 const activeComponent = computed(() => sectionComponents[activeSection.value] ?? null)
 
 function selectSection(id) {
+  if (id === 'status' && !statusUnlocked.value) return
   if (activeSection.value !== id) {
     activeSection.value = id
     rememberSection(id)
     window.location.hash = `#/settings/${id}`
   }
+}
+
+function unlockStatusManager() {
+  if (statusPassword.value !== STATUS_MANAGER_PASSWORD) {
+    statusPasswordError.value = '密码错误'
+    return
+  }
+  statusUnlocked.value = true
+  statusPassword.value = ''
+  statusPasswordError.value = ''
+  try {
+    window.sessionStorage.setItem(STATUS_UNLOCK_KEY, '1')
+  } catch (e) {
+    // 存储不可用时仅本次会话生效
+  }
+  selectSection('status')
+}
+
+function lockStatusManager() {
+  statusUnlocked.value = false
+  try {
+    window.sessionStorage.removeItem(STATUS_UNLOCK_KEY)
+  } catch (e) {
+    // 存储不可用时忽略
+  }
+  if (activeSection.value === 'status') selectSection('tag')
 }
 
 function syncFromHash() {
@@ -111,7 +159,7 @@ onBeforeUnmount(() => {
     <aside class="settings-nav">
       <div class="settings-nav-title">设置</div>
       <div
-        v-for="section in sections"
+        v-for="section in visibleSections"
         :key="section.id"
         class="settings-nav-item"
         :class="{ active: activeSection === section.id }"
@@ -129,6 +177,24 @@ onBeforeUnmount(() => {
           <path :d="section.icon" />
         </svg>
         <span>{{ section.name }}</span>
+      </div>
+
+      <div class="settings-unlock">
+        <template v-if="!statusUnlocked">
+          <input
+            v-model="statusPassword"
+            type="password"
+            class="settings-unlock-input"
+            placeholder="输入密码解锁状态管理"
+            autocomplete="off"
+            @keyup.enter="unlockStatusManager"
+          />
+          <button type="button" class="settings-unlock-btn" @click="unlockStatusManager">解锁</button>
+          <div v-if="statusPasswordError" class="settings-unlock-error">{{ statusPasswordError }}</div>
+        </template>
+        <button v-else type="button" class="settings-lock-btn" @click="lockStatusManager">
+          隐藏任务状态管理
+        </button>
       </div>
     </aside>
 
@@ -195,6 +261,65 @@ onBeforeUnmount(() => {
 
 .settings-nav-item.active .settings-nav-icon {
   color: var(--text-primary);
+}
+
+.settings-unlock {
+  margin-top: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-unlock-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+}
+
+.settings-unlock-input:focus {
+  border-color: var(--text-muted);
+}
+
+.settings-unlock-btn {
+  padding: 7px 10px;
+  font-size: 13px;
+  color: var(--text-secondary);
+  background: var(--bg-muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-unlock-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
+}
+
+.settings-unlock-error {
+  font-size: 12px;
+  color: #ef4444;
+}
+
+.settings-lock-btn {
+  padding: 7px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-lock-btn:hover {
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
 }
 
 .settings-content {

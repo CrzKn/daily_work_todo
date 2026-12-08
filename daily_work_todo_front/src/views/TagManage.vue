@@ -14,5 +14,7 @@ const fields = [{ key: 'tagName', label: '标签名称', type: 'text', required:
     :fields="fields"
     :api="api"
     :use-modal-for-validation="true"
+    :paginated="true"
+    :page-size="10"
   />
 </template>
