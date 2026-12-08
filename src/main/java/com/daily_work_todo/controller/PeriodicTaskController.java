@@ -162,9 +162,7 @@ public class PeriodicTaskController {
         if (rule.getTitle() != null) {
             rule.setTitle(rule.getTitle().trim());
         }
-        if (rule.getContent() != null) {
-            rule.setContent(rule.getContent().trim());
-        }
+        rule.setContent(rule.getContent() == null ? "" : rule.getContent().trim());
         if (!CYCLE_WEEKLY.equals(rule.getCycleType())) {
             rule.setWeeklyDay(null);
         }
@@ -175,9 +173,6 @@ public class PeriodicTaskController {
 
     private boolean valid(PeriodicTask rule) {
         if (rule.getTitle() == null || rule.getTitle().isEmpty()) {
-            return false;
-        }
-        if (rule.getContent() == null || rule.getContent().isEmpty()) {
             return false;
         }
         if (rule.getStartDate() == null) {

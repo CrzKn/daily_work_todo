@@ -78,5 +78,6 @@ __screenshots__/
 .trae/
 
 # 项目文档与 SQL 脚本（本地工作目录，不入版本）
+AGENTS.md
 requirement/
 sql/

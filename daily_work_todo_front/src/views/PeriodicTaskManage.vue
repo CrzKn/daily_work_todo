@@ -288,10 +288,6 @@ async function submit() {
     formError.value = '请填写任务标题'
     return
   }
-  if (!content) {
-    formError.value = '请填写任务内容'
-    return
-  }
   if (!form.value.startDate) {
     formError.value = '请选择开始日期'
     return
