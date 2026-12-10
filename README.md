@@ -20,6 +20,10 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 
 </div>
 
+<p align="center">
+  <img src="docs/screenshots/intro-cover.png" alt="Daily Work Todo 项目封面" width="620">
+</p>
+
 > **注意**：当前系统为**单用户、无登录鉴权**设计，适合在本机或可信内网使用。
 
 ---
@@ -27,7 +31,7 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 ## 目录
 
 - [功能特性](#功能特性)
-- [界面预览](#界面预览)
+- [项目介绍](#项目介绍)
 - [技术栈](#技术栈)
 - [项目结构](#项目结构)
 - [快速开始](#快速开始)
@@ -49,86 +53,113 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 | **批量操作** | 看板支持批量改状态、优先级、标签和批量删除；已归档任务支持单条或批量恢复、批量改标签和批量删除 |
 | **周期任务** | 每日/每周/每月/自定义 cron 规则，标题必填、内容选填；支持启用与停用、软删除、待补生成、手动补生成和失败重试；生成后的任务与规则相互独立 |
 | **已归档任务** | 按归档时间倒序查看，支持筛选、分页、只读详情和恢复到非历史状态 |
-| **统计** | 近 7 天、近 30 天、本月或自定义范围，统计新增、完成、状态分布、逾期、标签分布和周期规则生成情况 |
+| **统计** | 近 7 天、近 30 天、本月或自定义范围，统计新增、完成、状态分布、逾期、标签分布和周期规则生成成功率 |
 | **站内通知** | 临近截止、已逾期、周期任务生成成功或失败时生成通知；未读角标、单条已读和全部已读 |
 | **设置** | 标签、优先级维护（标签列表服务端分页），以及 JSON 数据导入导出；任务状态管理默认隐藏，在设置页左下角输入密码（默认 `admin`）后显示 |
 | **页面状态保持** | 通过 URL hash 保留当前模块及设置子页面，刷新或浏览器前进/后退时可恢复 |
 
-## 界面预览
+## 项目介绍
 
-以下截图展示系统的主要页面与关键交互，图片资源统一放在 `docs/screenshots/`。
+以下按「项目由来 → 任务看板 → 新建任务 → 周期任务 → 已归档任务 → 站内通知 → 统计看板 → 设置与数据 → 技术栈与部署」的顺序介绍系统，截图统一放在 `docs/screenshots/`。
+
+### 从一个 txt 清单开始
+
+以前待办记在 txt 里，一条一行，用横线分隔已完成和待办：事情混在一起，优先级靠记忆，做完的没处放，找一条要翻半天。现在改成交给系统管理——进度看得见、信息挂在任务上、重复的事不用再写一遍。
+
+<p align="center">
+  <img src="docs/screenshots/intro-why.png" alt="从 txt 清单到状态分列的任务看板" width="620">
+</p>
 
 ### 任务看板
 
-以状态列组织任务，支持筛选、拖拽流转、列内排序和分页加载。
+按状态分列（默认待规划、待办、进行中、已完成），一屏看完所有正在做的事。卡片上直接带优先级、标签、创建时间和截止时间，不用点进去才知道；拖一下卡片就换状态，同一列里也能手动调顺序，每一列还能单独收起、单独分页加载。
 
-![任务看板](docs/screenshots/task-board.png)
+关键字、优先级、多标签和截止日期可以组合筛选，并且**筛选、分页和排序全部下推到后端 SQL**——前端只拿当页数据，翻页和总数不会对不上。到期未完成的卡片直接标红，配合「今日到期 / 已逾期 / 未来 7 天」快速筛选，今天先干哪件一眼就有答案；多选之后还能批量改状态、优先级、标签或批量删除。
+
+<p align="center">
+  <img src="docs/screenshots/task-board.png" alt="任务看板：按状态分列，卡片直接带优先级、标签和截止时间" width="900">
+</p>
 
 ### 新建任务
 
-新建任务时可设置优先级、多个标签和截止时间，关键选择交互如下。
+新建和编辑共用一个表单：标题、内容之外，优先级、标签、截止时间一次设好。优先级是可排序的字典（默认紧急 / 高 / 中 / 低），也可以选择「不设置」——不是所有事都值得分级；标签支持多选、搜索，还能在弹窗里直接新增；截止时间精确到时分，可设可清。
 
 <table>
   <tr>
-    <td align="center"><strong>优先级选择</strong></td>
-    <td align="center"><strong>标签选择（可多选）</strong></td>
-    <td align="center"><strong>截止日期选择</strong></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/task-create-priority.png" alt="新建任务-优先级选择" width="260"></td>
-    <td align="center"><img src="docs/screenshots/task-create-tags.png" alt="新建任务-标签选择" width="260"></td>
-    <td align="center"><img src="docs/screenshots/task-create-deadline.png" alt="新建任务-截止日期选择" width="260"></td>
+    <td align="center"><img src="docs/screenshots/task-create-priority.png" alt="新建任务：优先级选择" width="260"><br><sub>优先级：可排序字典，可选「不设置」</sub></td>
+    <td align="center"><img src="docs/screenshots/task-create-tags.png" alt="新建任务：标签多选" width="260"><br><sub>标签：多选、搜索、就地新增</sub></td>
+    <td align="center"><img src="docs/screenshots/task-create-deadline.png" alt="新建任务：截止时间选择" width="260"><br><sub>截止时间：日期 + 时分，可清除</sub></td>
   </tr>
 </table>
+
+截止时间有两个约束：新设的时间必须严格晚于当前时间；编辑时如果没有改动原时间，即使它已经过期，也能正常保存其他字段——否则一条过期任务会卡在表单里改都改不了。
 
 ### 周期任务
 
-支持每日、每周、每月和自定义 cron 规则，并展示下次计划、待补生成和启停状态。
+每天要做的、每周要盘的、每月要交的，规则写一次就够：支持每日、每周、每月和自定义 cron（5 位或 6 位，认 `L`、`MON`～`SUN` 等写法）。规则一行一条，下次计划、待补生成、启用状态和创建时间都在表内，可按关键字和启用状态筛选。
 
-![周期任务](docs/screenshots/periodic-tasks.png)
+每天 `00:05` 自动生成一次，进入相关页面、新建或修改规则时也会触发。没按时生成的会标为「待补生成」，支持手动补生成和失败重试，单条规则单次最多补 1000 期；规则可启用、停用和软删除，停用只影响后续生成。生成出来的任务就是普通任务，改规则不会回头改历史任务，任务单独归档也不影响规则。
+
+<p align="center">
+  <img src="docs/screenshots/periodic-tasks.png" alt="周期任务：一条规则一行，下次计划与待补生成状态都在表内" width="900">
+</p>
 
 ### 已归档任务
 
-归档任务支持筛选、分页、只读查看和恢复，便于回看历史工作。
+做完的任务不会消失，会自己走进归档列表：已完成的任务自动归档，按归档时间倒序排列，状态、优先级、标签、截止时间、归档时间和创建时间全部保留。
 
-![已归档任务](docs/screenshots/archived-tasks.png)
+列表是只读的，支持关键字、优先级、多标签、截止日期和归档时间区间组合筛选与服务端分页；想接着做就恢复到看板，也支持单条或批量恢复、批量改标签和批量删除。
 
-### 统计看板
-
-通过任务指标、每日趋势、状态分布和标签分布，直观了解任务执行情况。
-
-![统计看板](docs/screenshots/statistics.png)
+<p align="center">
+  <img src="docs/screenshots/archived-tasks.png" alt="已归档任务：按归档时间倒序，状态、优先级、标签、截止时间全部保留" width="900">
+</p>
 
 ### 站内通知
 
-通知中心集中展示截止提醒、逾期提醒和周期任务生成结果，支持未读标记与全部已读。
+提醒放在站内，不依赖邮件，也不折腾系统推送：临近截止、已逾期、周期任务生成成功或失败，都会在通知中心留一条记录，每条都带上下文，能直接对上具体是哪件事、什么时候到期。
+
+未读有角标计数，支持单条已读和全部已读。生成失败也会单独通知——定时任务最怕的就是静默失败，没人知道它没跑。
 
 <p align="center">
-  <img src="docs/screenshots/notifications.png" alt="通知中心" width="420">
+  <img src="docs/screenshots/notifications.png" alt="通知中心：逾期与周期生成都会留痕，未读有角标" width="420">
 </p>
 
-### 设置与数据管理
+### 统计看板
 
-标签、优先级、数据导入导出和主题设置入口集中在设置页。
+统计只回答一个问题：这段时间的精力到底花在哪了。范围可切近 7 天、近 30 天、本月或自定义起止日期，顶部四张指标卡给出任务总量、已完成、完成率和逾期任务数。
+
+趋势图上同时有两条完成曲线：一条按「本期创建且本期完成」，一条只按归档时间——只算前者会漏掉上月创建、本月才做完的任务。下方依次是各状态任务数、标签分布（前 10）和单独的周期规则生成成功率，切范围后重新统计。
+
+<p align="center">
+  <img src="docs/screenshots/statistics.png" alt="统计看板：指标卡 + 趋势 + 状态分布 + 标签分布 + 周期生成成功率" width="900">
+</p>
+
+### 设置与数据
+
+看板上的字典项没有写死，全部由自己维护：标签列表服务端分页，可新增、改名、删除；优先级是「名称 + 排序」的字典，顺序完全自定义；任务状态管理默认隐藏，需要在设置页左下角输入密码后才显示——状态体系一旦改坏，整个看板的语义就乱了。
+
+数据导入导出把标签、优先级、状态、任务（含已归档）和周期规则打成一份 JSON，文件名带日期。导入分两种：**追加导入**按「标题 + 创建时间」去重，可以反复导；**覆盖导入**先清空再写入，界面上明确标注不可恢复。导入时同名标签自动匹配，不存在的字典按名称补建，所有任务和周期规则都会生成新 ID。外观提供纯白与墨黑两套主题，选择后立即生效并自动保存。
 
 <table>
   <tr>
-    <td align="center"><strong>标签管理</strong></td>
-    <td align="center"><strong>优先级管理</strong></td>
+    <td align="center"><img src="docs/screenshots/tag-management.png" alt="标签管理" width="460"><br><sub>标签管理：服务端分页，可新增、改名、删除</sub></td>
+    <td align="center"><img src="docs/screenshots/priority-management.png" alt="任务优先级管理" width="460"><br><sub>任务优先级管理：名称 + 排序，顺序自定义</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/screenshots/tag-management.png" alt="标签管理" width="480"></td>
-    <td align="center"><img src="docs/screenshots/priority-management.png" alt="优先级管理" width="480"></td>
-  </tr>
-  <tr>
-    <td align="center"><strong>数据导入导出</strong></td>
-    <td align="center"><strong>主题选择</strong></td>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/screenshots/data-import-export.png" alt="数据导入导出" width="480"></td>
-    <td align="center"><img src="docs/screenshots/theme-settings.png" alt="系统主题选择" width="480"></td>
+    <td align="center"><img src="docs/screenshots/data-import-export.png" alt="数据导入导出" width="460"><br><sub>数据导入导出：JSON 备份，支持追加 / 覆盖</sub></td>
+    <td align="center"><img src="docs/screenshots/theme-settings.png" alt="外观设置" width="460"><br><sub>外观设置：纯白、墨黑两套主题</sub></td>
   </tr>
 </table>
+
+### 技术栈与部署
+
+一套很常见的技术组合，自己一个人就能跑起来：Java 17 + Spring Boot 4 + MyBatis-Plus + MySQL 8，前端 Vue 3 + Vite + ECharts。前端不引路由，也不引 UI 组件库，页面切换靠 hash 加动态组件；构建用 Maven Wrapper，不用单独装 Maven。
+
+刷新页面或浏览器前进后退，当前模块和设置里的子页面都能恢复，不会被打回首页。
+
+<p align="center">
+  <img src="docs/screenshots/intro-tech-stack.png" alt="技术栈与部署" width="620">
+</p>
 
 ## 技术栈
 
@@ -167,7 +198,7 @@ Daily_Work_Todo/
 │   │   └── main.js
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
-├── docs/screenshots/              # README 功能界面截图
+├── docs/screenshots/              # README 介绍图与功能界面截图
 ├── docker/                        # Docker 构建所用 Maven 与 Nginx 配置
 ├── docker-compose.yml
 ├── Dockerfile
@@ -177,7 +208,7 @@ Daily_Work_Todo/
 
 ## 快速开始
 
-以下命令均在项目根目录 `d:\AIprojects\Daily_Work_Todo` 下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
+以下命令均在项目根目录下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
 
 ### 1. 准备 MySQL
 
