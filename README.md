@@ -27,6 +27,7 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 ## 目录
 
 - [功能特性](#功能特性)
+- [界面预览](#界面预览)
 - [技术栈](#技术栈)
 - [项目结构](#项目结构)
 - [快速开始](#快速开始)
@@ -52,6 +53,82 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 | **站内通知** | 临近截止、已逾期、周期任务生成成功或失败时生成通知；未读角标、单条已读和全部已读 |
 | **设置** | 标签、优先级维护（标签列表服务端分页），以及 JSON 数据导入导出；任务状态管理默认隐藏，在设置页左下角输入密码（默认 `admin`）后显示 |
 | **页面状态保持** | 通过 URL hash 保留当前模块及设置子页面，刷新或浏览器前进/后退时可恢复 |
+
+## 界面预览
+
+以下截图展示系统的主要页面与关键交互，图片资源统一放在 `docs/screenshots/`。
+
+### 任务看板
+
+以状态列组织任务，支持筛选、拖拽流转、列内排序和分页加载。
+
+![任务看板](docs/screenshots/task-board.png)
+
+### 新建任务
+
+新建任务时可设置优先级、多个标签和截止时间，关键选择交互如下。
+
+<table>
+  <tr>
+    <td align="center"><strong>优先级选择</strong></td>
+    <td align="center"><strong>标签选择（可多选）</strong></td>
+    <td align="center"><strong>截止日期选择</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/task-create-priority.png" alt="新建任务-优先级选择" width="260"></td>
+    <td align="center"><img src="docs/screenshots/task-create-tags.png" alt="新建任务-标签选择" width="260"></td>
+    <td align="center"><img src="docs/screenshots/task-create-deadline.png" alt="新建任务-截止日期选择" width="260"></td>
+  </tr>
+</table>
+
+### 周期任务
+
+支持每日、每周、每月和自定义 cron 规则，并展示下次计划、待补生成和启停状态。
+
+![周期任务](docs/screenshots/periodic-tasks.png)
+
+### 已归档任务
+
+归档任务支持筛选、分页、只读查看和恢复，便于回看历史工作。
+
+![已归档任务](docs/screenshots/archived-tasks.png)
+
+### 统计看板
+
+通过任务指标、每日趋势、状态分布和标签分布，直观了解任务执行情况。
+
+![统计看板](docs/screenshots/statistics.png)
+
+### 站内通知
+
+通知中心集中展示截止提醒、逾期提醒和周期任务生成结果，支持未读标记与全部已读。
+
+<p align="center">
+  <img src="docs/screenshots/notifications.png" alt="通知中心" width="420">
+</p>
+
+### 设置与数据管理
+
+标签、优先级、数据导入导出和主题设置入口集中在设置页。
+
+<table>
+  <tr>
+    <td align="center"><strong>标签管理</strong></td>
+    <td align="center"><strong>优先级管理</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/tag-management.png" alt="标签管理" width="480"></td>
+    <td align="center"><img src="docs/screenshots/priority-management.png" alt="优先级管理" width="480"></td>
+  </tr>
+  <tr>
+    <td align="center"><strong>数据导入导出</strong></td>
+    <td align="center"><strong>主题选择</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/data-import-export.png" alt="数据导入导出" width="480"></td>
+    <td align="center"><img src="docs/screenshots/theme-settings.png" alt="系统主题选择" width="480"></td>
+  </tr>
+</table>
 
 ## 技术栈
 
@@ -90,6 +167,7 @@ Daily_Work_Todo/
 │   │   └── main.js
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
+├── docs/screenshots/              # README 功能界面截图
 ├── docker/                        # Docker 构建所用 Maven 与 Nginx 配置
 ├── docker-compose.yml
 ├── Dockerfile

@@ -4,7 +4,8 @@ server:
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://127.0.0.1:3306/daily_work_todo?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false
+    # 库名占位符：默认连真实库 daily_work_todo；启动前设置环境变量 DB_NAME=daily_work_todo_demo 即切换到演示库
+    url: jdbc:mysql://127.0.0.1:3306/${DB_NAME:daily_work_todo}?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false
     username: root
     password: PORTGASDACE
     hikari:
