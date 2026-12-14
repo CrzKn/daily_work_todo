@@ -201,9 +201,6 @@ Daily_Work_Todo/
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
 ├── docs/screenshots/              # README 介绍图与功能界面截图
-├── docker/                        # Docker 构建所用 Maven 与 Nginx 配置
-├── docker-compose.yml
-├── Dockerfile
 ├── mvnw / mvnw.cmd
 └── pom.xml
 ```
