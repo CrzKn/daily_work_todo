@@ -1,0 +1,47 @@
+# electron-builder 配置
+appId: com.dailyworktodo.app
+productName: DailyWorkTodo
+
+# Electron 二进制下载镜像（防 GitHub 被墙）
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/
+
+# 禁用签名：本应用非代码签名场景，避免触发 winCodeSign 的 symlink 权限问题
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+    - target: dir
+      arch: [x64]
+
+nsis:
+  perMachine: false          # 用户级安装，无需管理员
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DailyWorkTodo
+  oneClick: false
+  deleteAppDataOnUninstall: false
+
+# 把后端 jar 和裁剪 JRE 作为 extraResources 打入 resources/
+# 打包后路径：
+#   resources/app/dwt.jar
+#   resources/runtime/bin/java.exe
+extraResources:
+  - from: ../target/back-0.0.1-SNAPSHOT.jar
+    to: app/dwt.jar
+  - from: runtime
+    to: runtime
+    filter:
+      - "**/*"
+
+# 避免把开发态的 node_modules/test 等无关内容塞进 app.asar
+files:
+  - main.js
+  - package.json
+  - "!node_modules/**/*"   # electron / electron-builder 走 devDependencies，打包时不在 app 里
+
+asar: true
+compression: maximum

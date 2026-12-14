@@ -1,13 +1,13 @@
 server:
-  port: 38080
+  port: ${DWT_PORT:38080}
+  address: 127.0.0.1
 
 spring:
   datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    # 库名占位符：默认连真实库 daily_work_todo；启动前设置环境变量 DB_NAME=daily_work_todo_demo 即切换到演示库
-    url: jdbc:mysql://127.0.0.1:3306/${DB_NAME:daily_work_todo}?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false
-    username: root
-    password: PORTGASDACE
+    driver-class-name: org.h2.Driver
+    url: jdbc:h2:file:${DWT_DATA_DIR:./data}/dwt;MODE=MySQL;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password: ""
     hikari:
       pool-name: DateHikariCP
       minimum-idle: 5
@@ -17,6 +17,14 @@ spring:
       max-lifetime: 1800000
       connection-timeout: 50000
       connection-test-query: SELECT 1
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:db/schema-h2.sql
+      data-locations: classpath:db/data-h2.sql
+  h2:
+    console:
+      enabled: false
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/*Mapper.xml
@@ -26,4 +34,4 @@ mybatis-plus:
 
 logging:
   level:
-    com.daily_work_todo.mapper: debug
+    com.daily_work_todo.mapper: info

@@ -1,0 +1,10 @@
+# Electron 打包产物（构建后生成，不应入库）
+dist/
+node_modules/
+package-lock.json
+
+# jlink 裁剪的内嵌 JRE（需由构建脚本生成）
+runtime/
+
+# 临时日志
+*.log

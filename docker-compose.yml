@@ -14,7 +14,10 @@ services:
     container_name: dwt-back
     restart: unless-stopped
     environment:
-      # 覆盖 application.yml 中的数据源配置（Spring Boot 宽松绑定）
+      # Docker 继续使用 MySQL，并允许 Nginx 从另一容器访问后端
+      SPRING_PROFILES_ACTIVE: dev
+      SERVER_ADDRESS: 0.0.0.0
+      # 覆盖 application-dev.yml 中的数据源配置（Spring Boot 宽松绑定）
       SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE:-daily_work_todo}?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: ${MYSQL_USER:-root}
       SPRING_DATASOURCE_PASSWORD: ${MYSQL_PASSWORD:-PORTGASDACE}

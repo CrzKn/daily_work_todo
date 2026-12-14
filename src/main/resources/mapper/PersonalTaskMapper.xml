@@ -33,21 +33,21 @@
         <if test="q.tagIds != null and q.tagIds.size() > 0">
             AND (
             <foreach collection="q.tagIds" item="tagId" separator=" OR ">
-                FIND_IN_SET(#{tagId}, t.tag_id) &gt; 0
+                LOCATE(CONCAT(',', #{tagId}, ','), CONCAT(',', t.tag_id, ',')) &gt; 0
             </foreach>
             )
         </if>
         <if test="q.deadlineFilter != null and q.deadlineFilter != ''">
             <choose>
                 <when test="q.deadlineFilter == 'today'">
-                    AND t.deadline_time IS NOT NULL AND DATE(t.deadline_time) = CURDATE()
+                    AND t.deadline_time IS NOT NULL AND CAST(t.deadline_time AS DATE) = CURRENT_DATE
                 </when>
                 <when test="q.deadlineFilter == 'overdue'">
-                    AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; NOW()
+                    AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; CURRENT_TIMESTAMP
                 </when>
                 <when test="q.deadlineFilter == 'next7days'">
-                    AND t.deadline_time IS NOT NULL AND t.deadline_time &gt;= NOW()
-                    AND t.deadline_time &lt; DATE_ADD(NOW(), INTERVAL 7 DAY)
+                    AND t.deadline_time IS NOT NULL AND t.deadline_time &gt;= #{q.now}
+                    AND t.deadline_time &lt; #{q.next7Days}
                 </when>
             </choose>
         </if>
@@ -78,7 +78,7 @@
                 AND COALESCE(t.archived_time, t.updated_time) &gt;= #{q.archivedStart}
             </if>
             <if test="q.archivedEnd != null">
-                AND COALESCE(t.archived_time, t.updated_time) &lt; DATE_ADD(#{q.archivedEnd}, INTERVAL 1 DAY)
+                AND COALESCE(t.archived_time, t.updated_time) &lt; #{q.archivedEndExclusive}
             </if>
         </where>
     </sql>
@@ -95,7 +95,7 @@
         FROM personal_task t
         LEFT JOIN prioritys p ON p.priority_id = t.priority_id
         <include refid="Board_Conditions"/>
-        ORDER BY (t.sort_order IS NULL) ASC,
+        ORDER BY CASE WHEN t.sort_order IS NULL THEN 1 ELSE 0 END ASC,
                  t.sort_order ASC,
                  COALESCE(p.priority_order, 2147483647) ASC,
                  t.created_tme DESC,
@@ -115,7 +115,7 @@
                t.priority_id, t.pt_status_id, t.deadline_time, t.archived_time
         FROM personal_task t
         <include refid="History_Conditions"/>
-        ORDER BY (t.archived_time IS NULL) ASC,
+        ORDER BY CASE WHEN t.archived_time IS NULL THEN 1 ELSE 0 END ASC,
                  t.archived_time DESC,
                  t.created_tme DESC,
                  t.updated_time DESC,

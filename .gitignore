@@ -48,6 +48,9 @@ dist-ssr
 coverage
 *.local
 
+# 前端构建产物（由 vite build 输出，不应入库）
+src/main/resources/static/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -74,6 +77,9 @@ __screenshots__/
 
 # Docker 部署
 .env
+
+# 本地 H2 数据库
+/data/
 
 .trae/
 
