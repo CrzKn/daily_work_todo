@@ -4,14 +4,14 @@
 
 **一个前后端分离的个人任务管理系统**
 
-Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、归档、统计与站内通知。
+Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周期任务、归档、统计与站内通知；开发时也可切换 MySQL 8。
 
 [![Version](https://img.shields.io/badge/version-0.0.1-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
-[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![H2](https://img.shields.io/badge/H2-2.4.240-007396?style=flat-square)](https://www.h2database.com/)
 
 [![Stars](https://img.shields.io/github/stars/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/stargazers)
 [![Forks](https://img.shields.io/github/forks/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/forks)
@@ -153,7 +153,7 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 
 ### 技术栈与部署
 
-一套很常见的技术组合，自己一个人就能跑起来：Java 17 + Spring Boot 4 + MyBatis-Plus + MySQL 8，前端 Vue 3 + Vite + ECharts。前端不引路由，也不引 UI 组件库，页面切换靠 hash 加动态组件；构建用 Maven Wrapper，不用单独装 Maven。
+一套很常见的技术组合，自己一个人就能跑起来：Java 17 + Spring Boot 4 + MyBatis-Plus + H2 文件数据库，前端 Vue 3 + Vite + ECharts。默认启动会自动建库建表，无需安装数据库；需要沿用已有 MySQL 8 数据时可启用 `dev` 配置。前端不引路由，也不引 UI 组件库，页面切换靠 hash 加动态组件；构建用 Maven Wrapper，不用单独装 Maven。
 
 刷新页面或浏览器前进后退，当前模块和设置里的子页面都能恢复，不会被打回首页。
 
@@ -166,12 +166,12 @@ Spring Boot 4 + Vue 3 + MySQL 8，看板式任务管理，支持周期任务、�
 | 部分 | 技术 | 版本 / 说明 |
 |---|---|---|
 | 后端 | Java、Spring Boot、MyBatis-Plus | Java 17；Spring Boot 4.1.2；MyBatis-Plus 3.5.16 |
-| 数据库 | MySQL | 已按 MySQL 8.0 验证；使用 `FIND_IN_SET`、`DATE_ADD` 等 MySQL 语法 |
+| 数据库 | H2、MySQL（可选） | 默认 H2 2.4.240 文件库，启动自动建表；`dev` profile 可切换 MySQL 8.0 |
 | 前端 | Vue、Vite、ECharts | Vue 3.5；Vite 8；ECharts 6 |
 | Node.js | 见 [`daily_work_todo_front/package.json`](daily_work_todo_front/package.json) | `^22.18.0` 或 `>=24.12.0` |
 | 构建 | Maven Wrapper、npm | 无需单独安装 Maven 即可使用 `mvnw.cmd` |
 
-后端服务默认端口为 **38080**，前端开发服务器默认使用 Vite 端口；开发环境将 `/api` 代理到 `http://localhost:38080`，并去掉 `/api` 前缀。
+后端服务默认端口为 **38080**，默认仅监听 `127.0.0.1`。所有 REST 接口由 [`WebMvcConfig`](src/main/java/com/daily_work_todo/config/WebMvcConfig.java) 统一追加 `/api` 前缀；前端请求 `/api/*` 在开发环境由 Vite 代理到后端（不再去前缀），在生产环境由 Spring Boot 同源直接提供。前端静态资源构建后内嵌到 jar，打包产物包含前后端。
 
 ## 项目结构
 
@@ -187,7 +187,9 @@ Daily_Work_Todo/
 │   ├── schedule/                  # 周期生成、通知扫描定时任务
 │   └── service/                   # 业务接口与实现
 ├── src/main/resources/
-│   ├── application.yml            # 后端端口、数据源和 MyBatis-Plus 配置
+│   ├── application.yml            # 默认 H2 数据源、端口和 MyBatis-Plus 配置
+│   ├── application-dev.yml        # 可选 MySQL 开发数据源
+│   ├── db/                        # H2 幂等建表与字典种子脚本
 │   └── mapper/                    # 看板、历史、周期规则、统计等 SQL
 ├── daily_work_todo_front/
 │   ├── src/
@@ -199,9 +201,6 @@ Daily_Work_Todo/
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
 ├── docs/screenshots/              # README 介绍图与功能界面截图
-├── docker/                        # Docker 构建所用 Maven 与 Nginx 配置
-├── docker-compose.yml
-├── Dockerfile
 ├── mvnw / mvnw.cmd
 └── pom.xml
 ```
@@ -210,62 +209,45 @@ Daily_Work_Todo/
 
 以下命令均在项目根目录下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
 
-### 1. 准备 MySQL
+### 1. 启动后端（默认 H2）
 
-准备一个可访问的 MySQL 8.0 实例，创建数据库 `daily_work_todo`（字符集 `utf8mb4`），并完成建表与基础字典初始化。初始化完成后应包含：
-
-- 六张表：`tags`、`prioritys`、`pt_status`、`personal_task`、`periodic_task`、`notification`；
-- 5 个任务状态和 4 个优先级的基础字典（自动归档依赖固定状态 ID `status_done` 与 `status_archived`，请勿删除）。
-
-建表语句与初始化数据由维护者提供，可通过 [Issue](https://github.com/CrzKn/daily_work_todo/issues) 索取；表结构以实际运行的系统为准。
-
-> **已有数据库注意**：建表语句不会修改旧表结构。如果你的数据库由早期版本创建，请先备份，再检查以下列是否存在：
->
-> - `tags`、`prioritys`、`pt_status` 的 `delete_status`；
-> - `personal_task` 的 `title`；
-> - `pt_status` 的 `is_history`；
-> - `personal_task` 的 `archived_time`、`deadline_time`、`sort_order`。
->
-> 缺失的列需要手动补齐，否则对应功能会报错。
-
-### 2. 修改后端数据源配置
-
-打开 [`application.yml`](src/main/resources/application.yml)，按本机 MySQL 实际情况修改：
-
-```yaml
-spring:
-  datasource:
-    url: jdbc:mysql://127.0.0.1:3306/daily_work_todo?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false
-    username: root
-    password: 你的MySQL密码
-```
-
-也可以通过环境变量覆盖，无需把真实密码写入文件：
-
-```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:3306/daily_work_todo?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false"
-$env:SPRING_DATASOURCE_USERNAME = "root"
-$env:SPRING_DATASOURCE_PASSWORD = "你的MySQL密码"
-```
-
-如果使用 Docker 中的 MySQL，请注意 `127.0.0.1:3306` 是否映射到宿主机，以及容器端口是否与本机其他 MySQL 冲突。
-
-### 3. 启动后端
+无需安装 MySQL，直接执行：
 
 ```powershell
 .\mvnw.cmd spring-boot:run
 ```
 
-启动成功后，后端监听 `http://localhost:38080`。可以访问以下接口检查服务与数据库连接：
+首次启动会自动创建 `./data/dwt.mv.db`，初始化六张表、5 个任务状态和 4 个优先级；重复启动会复用同一文件库。可通过 `DWT_DATA_DIR` 修改数据目录，例如：
 
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:38080/ptStatus/list"
-Invoke-RestMethod -Uri "http://localhost:38080/prioritys/list"
+$env:DWT_DATA_DIR = "D:\DailyWorkTodoData"
+.\mvnw.cmd spring-boot:run
+```
+
+后端默认仅监听 `http://127.0.0.1:38080`。可以访问以下接口检查服务与数据库（注意所有 REST 接口统一追加了 `/api` 前缀）：
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:38080/api/ptStatus/list"
+Invoke-RestMethod -Uri "http://127.0.0.1:38080/api/prioritys/list"
 ```
 
 后端修改后需要重新编译或重启服务。新增接口若返回 `404`/`405`，先确认运行的是否为最新代码。
 
-### 4. 启动前端
+### 2. 可选：使用已有 MySQL 8
+
+准备好已建表并初始化的 MySQL 数据库后，修改 [`application-dev.yml`](src/main/resources/application-dev.yml) 的数据源，或在当前终端设置环境变量：
+
+```powershell
+$env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:3306/daily_work_todo?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false"
+$env:SPRING_DATASOURCE_USERNAME = "root"
+$env:SPRING_DATASOURCE_PASSWORD = "你的MySQL密码"
+$env:SPRING_PROFILES_ACTIVE = "dev"
+.\mvnw.cmd spring-boot:run
+```
+
+`dev` profile 不会执行 H2 初始化脚本。已有 MySQL 旧库仍需先核对并补齐 `is_history`、`archived_time`、`deadline_time`、`sort_order`、`cron_expression` 等历史增量字段。
+
+### 3. 启动前端
 
 另开一个终端，进入前端目录：
 
@@ -281,30 +263,37 @@ npm.cmd run dev
 npm.cmd run dev -- --port 3000
 ```
 
-开发环境下，前端请求 `/api/*`，由 Vite 代理到后端并去掉 `/api`。例如：
+开发环境下，前端请求 `/api/*`，由 Vite 代理到后端（不再去前缀，后端已由 WebMvcConfig 统一追加 `/api`）。例如：
 
 ```text
 前端请求：/api/personalTask/page?page=1&size=20
-转发为：  http://localhost:38080/personalTask/page?page=1&size=20
+转发为：  http://localhost:38080/api/personalTask/page?page=1&size=20
 ```
 
-### 5. 构建与预览
+### 4. 构建：一键全栈 jar
+
+前端构建产物直接输出到后端的 `src/main/resources/static/`，随后打包后端即可得到一个包含前端的 fat jar：
 
 ```powershell
+# 第一步：前端 build（产物自动输出到后端 static 目录）
 cd daily_work_todo_front
+npm.cmd install          # 首次执行
 npm.cmd run build
-npm.cmd run preview
+cd ..
+
+# 第二步：后端 package（包含前端静态资源）
+.\mvnw.cmd clean package -DskipTests
 ```
 
-`npm run build` 将静态文件输出到 `daily_work_todo_front/dist/`。预览命令用于检查构建产物，不替代后端服务，也仍需保证 `/api` 能被正确代理或由生产 Web 服务器转发。
-
-后端打包：
+得到 `target/back-0.0.1-SNAPSHOT.jar`，双击即可启动全栈应用：
 
 ```powershell
-.\mvnw.cmd clean package
+java -jar target/back-0.0.1-SNAPSHOT.jar
 ```
 
-当前测试主要是 Spring 上下文加载测试。若数据库连接不可用，`contextLoads` 可能失败；它不等于完整的业务自动化测试。
+启动后直接访问 **`http://127.0.0.1:38080/`** 即可，Spring Boot 自动识别内嵌的 `static/index.html` 作为欢迎页，所有 REST 接口路径为 `/api/xxx`。整个应用只需要一个 JVM 进程、一个端口，不需要额外的前端开发服务器、代理层或 Nginx。
+
+后端测试主要是 Spring 上下文加载测试，默认使用 H2，不依赖外部 MySQL；它不等于完整的业务自动化测试。
 
 ## 定时任务与配置
 
@@ -340,21 +329,21 @@ notification:
 - **覆盖导入（overwrite）**：先物理清空全部任务和周期规则，再导入文件内容；页面会二次确认，操作不可恢复。
 - 导入任务会保留创建、更新、归档、截止时间及排序值；周期规则的生成执行记录会重置。
 
-> 覆盖导入前建议先导出当前数据，并另行备份 MySQL。
+> 覆盖导入前建议先导出当前数据，并另行备份 H2 数据目录（默认 `./data/`）或 MySQL 数据库。
 
 ## 常见问题
 
 <details>
 <summary><b>前端页面能打开，但列表加载失败</b></summary>
 
-确认后端已在 38080 端口启动，且 `application.yml` 中的数据库连接、用户名和密码正确。可直接请求 `http://localhost:38080/ptStatus/list` 检查。
+确认后端已在 38080 端口启动。默认 H2 模式需确保数据目录可写；MySQL `dev` 模式需检查 `application-dev.yml` 或环境变量中的连接、用户名和密码。可直接请求 `http://127.0.0.1:38080/ptStatus/list` 检查。
 
 </details>
 
 <details>
 <summary><b>端口被占用</b></summary>
 
-- 后端端口可通过 `server.port` 或 `SERVER_PORT` 修改；修改后也要同步调整 `daily_work_todo_front/vite.config.js` 中的代理目标。
+- 后端端口可通过 `DWT_PORT` 或 `SERVER_PORT` 修改；修改后也要同步调整 `daily_work_todo_front/vite.config.js` 中的代理目标。
 - 前端端口可通过 `npm.cmd run dev -- --port 3000` 指定，然后访问终端提示的新地址。
 
 </details>
@@ -362,7 +351,7 @@ notification:
 <details>
 <summary><b>全新数据库启动后没有状态或优先级</b></summary>
 
-确认已完成数据库初始化，并检查连接的是否为同一个数据库。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
+默认 H2 模式会自动初始化，检查启动日志并确认多次启动使用的是同一个 `DWT_DATA_DIR`。MySQL `dev` 模式需自行完成建表与字典初始化。初始状态和优先级是看板、新建任务和周期任务正常使用的基础数据。
 
 </details>
 
@@ -392,7 +381,7 @@ notification:
 - 任务、标签、状态、优先级等实体主键由 MyBatis-Plus 的 `ASSIGN_UUID` 生成；新增实体时保持一致。
 - 标签、状态、优先级和周期规则采用软删除；任务删除为物理删除。
 - 列表分页参数 `page` 从 1 开始，`size` 范围为 1～100；分页结果统一为 `total`、`records`、`page`、`size`。
-- 任务标签在数据库中以英文逗号分隔的 ID 字符串保存，查询多标签时使用 `FIND_IN_SET`。
+- 任务标签在数据库中以英文逗号分隔的 ID 字符串保存，查询多标签时使用 `LOCATE` 配合逗号边界完整匹配，同时兼容 H2 与 MySQL。
 - 前端没有引入 Vue Router 和 UI 组件库，页面切换基于 hash 和动态组件。
 - 统计页及其图表依赖采用异步加载，ECharts 会形成独立分包。
 

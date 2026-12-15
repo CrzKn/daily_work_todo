@@ -4,6 +4,7 @@ import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,6 +37,15 @@ public class PersonalTaskQuery {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate archivedEnd;
 
+    /** 查询执行时间，供未来 7 天筛选使用 */
+    private LocalDateTime now;
+
+    /** 未来 7 天筛选的右边界（不含） */
+    private LocalDateTime next7Days;
+
+    /** 归档时间右边界（不含），由 archivedEnd 加一天得到 */
+    private LocalDate archivedEndExclusive;
+
     /** 截止日期筛选：today 今日到期、overdue 已逾期、next7days 未来 7 天；为空不限制 */
     private String deadlineFilter;
 
@@ -62,9 +72,12 @@ public class PersonalTaskQuery {
     }
 
     /**
-     * 整理查询条件：关键字去首尾空格，逗号分隔的标签拆分为列表
+     * 整理查询条件：生成 SQL 派生时间参数，关键字去首尾空格，逗号分隔的标签拆分为列表
      */
     public void normalize() {
+        now = LocalDateTime.now();
+        next7Days = now.plusDays(7);
+        archivedEndExclusive = archivedEnd == null ? null : archivedEnd.plusDays(1);
         if (keyword != null) {
             keyword = keyword.trim();
             if (keyword.isEmpty()) {

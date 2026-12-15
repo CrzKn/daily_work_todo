@@ -42,16 +42,17 @@ public class StatsServiceImpl implements StatsService {
             throw new IllegalArgumentException("开始日期不能晚于结束日期");
         }
 
+        LocalDate endExclusive = end.plusDays(1);
         StatsOverview overview = new StatsOverview();
-        long total = statsMapper.countCreatedTasks(start, end);
-        long completed = statsMapper.countCompletedTasks(start, end);
+        long total = statsMapper.countCreatedTasks(start, endExclusive);
+        long completed = statsMapper.countCompletedTasks(start, endExclusive);
         overview.setTotal(total);
         overview.setCompleted(completed);
         overview.setCompletionRate(percent(completed, total));
         overview.setOverdue(statsMapper.countOverdueTasks());
-        overview.setStatusDistribution(buildStatusDistribution(start, end));
-        overview.setDailyTrend(buildDailyTrend(start, end));
-        overview.setTagDistribution(buildTagDistribution(start, end));
+        overview.setStatusDistribution(buildStatusDistribution(start, endExclusive));
+        overview.setDailyTrend(buildDailyTrend(start, endExclusive));
+        overview.setTagDistribution(buildTagDistribution(start, endExclusive));
         overview.setPeriodic(buildPeriodicStat());
         return overview;
     }
@@ -59,9 +60,9 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 各状态分布：末尾追加「未归类到有效状态」的任务
      */
-    private List<StatsNameCount> buildStatusDistribution(LocalDate start, LocalDate end) {
-        List<StatsNameCount> result = new ArrayList<>(statsMapper.selectStatusDistribution(start, end));
-        long uncategorized = statsMapper.countUncategorizedTasks(start, end);
+    private List<StatsNameCount> buildStatusDistribution(LocalDate start, LocalDate endExclusive) {
+        List<StatsNameCount> result = new ArrayList<>(statsMapper.selectStatusDistribution(start, endExclusive));
+        long uncategorized = statsMapper.countUncategorizedTasks(start, endExclusive);
         if (uncategorized > 0) {
             result.add(nameCount("未分类", uncategorized));
         }
@@ -71,12 +72,12 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 每日趋势：按日期升序补齐区间内无数据的日期，缺失值补 0
      */
-    private List<StatsOverview.DailyTrend> buildDailyTrend(LocalDate start, LocalDate end) {
-        Map<String, Long> createdMap = toDateMap(statsMapper.selectCreatedDaily(start, end));
-        Map<String, Long> completedMap = toDateMap(statsMapper.selectCompletedDaily(start, end));
-        Map<String, Long> completedByArchiveMap = toDateMap(statsMapper.selectCompletedDailyByArchive(start, end));
+    private List<StatsOverview.DailyTrend> buildDailyTrend(LocalDate start, LocalDate endExclusive) {
+        Map<String, Long> createdMap = toDateMap(statsMapper.selectCreatedDaily(start, endExclusive));
+        Map<String, Long> completedMap = toDateMap(statsMapper.selectCompletedDaily(start, endExclusive));
+        Map<String, Long> completedByArchiveMap = toDateMap(statsMapper.selectCompletedDailyByArchive(start, endExclusive));
         List<StatsOverview.DailyTrend> trend = new ArrayList<>();
-        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+        for (LocalDate day = start; day.isBefore(endExclusive); day = day.plusDays(1)) {
             String key = day.toString();
             trend.add(new StatsOverview.DailyTrend(
                     key,
@@ -90,7 +91,7 @@ public class StatsServiceImpl implements StatsService {
     private Map<String, Long> toDateMap(List<StatsDailyCount> counts) {
         Map<String, Long> map = new HashMap<>();
         for (StatsDailyCount item : counts) {
-            map.put(item.getDate(), item.getValue());
+            map.put(item.getDate().toString(), item.getValue());
         }
         return map;
     }
@@ -98,12 +99,12 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 标签分布：SQL 已按任务数降序取前 N，末尾追加「未分类」
      */
-    private List<StatsNameCount> buildTagDistribution(LocalDate start, LocalDate end) {
-        List<StatsNameCount> result = new ArrayList<>(statsMapper.selectTagDistribution(start, end));
+    private List<StatsNameCount> buildTagDistribution(LocalDate start, LocalDate endExclusive) {
+        List<StatsNameCount> result = new ArrayList<>(statsMapper.selectTagDistribution(start, endExclusive));
         if (result.size() > TAG_DISTRIBUTION_LIMIT) {
             result = new ArrayList<>(result.subList(0, TAG_DISTRIBUTION_LIMIT));
         }
-        long untagged = statsMapper.countUntaggedTasks(start, end);
+        long untagged = statsMapper.countUntaggedTasks(start, endExclusive);
         if (untagged > 0) {
             result.add(nameCount("未分类", untagged));
         }
