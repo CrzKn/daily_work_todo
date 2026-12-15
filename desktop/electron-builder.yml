@@ -8,6 +8,7 @@ electronDownload:
 
 # 禁用签名：本应用非代码签名场景，避免触发 winCodeSign 的 symlink 权限问题
 win:
+  icon: icons/icon.ico      # 多尺寸 ico（16~256），用于 exe、快捷方式与安装包
   target:
     - target: nsis
       arch: [x64]
@@ -41,6 +42,7 @@ extraResources:
 files:
   - main.js
   - package.json
+  - icons/**/*             # 托盘与窗口图标（与 win.icon 同源）
   - "!node_modules/**/*"   # electron / electron-builder 走 devDependencies，打包时不在 app 里
 
 asar: true

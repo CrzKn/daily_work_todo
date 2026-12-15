@@ -36,6 +36,10 @@ function getJavaExePath() {
   return path.join(__dirname, 'runtime', 'bin', 'java.exe')
 }
 
+function getIconPath() {
+  return path.join(__dirname, 'icons', 'icon.ico')
+}
+
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'data')
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
@@ -189,6 +193,7 @@ function createMainWindow() {
     minHeight: 500,
     show: false,
     autoHideMenuBar: true,
+    icon: getIconPath(),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false
@@ -214,10 +219,7 @@ function createMainWindow() {
 
 // ─── 托盘 ────────────────────────────────────────────────────────
 function createTray() {
-  // 16x16 纯色图标（打包后换真实图标）
-  const icon = nativeImage.createFromDataURL(
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAHhJREFUeNo8zjsOACAMA0Bo6/Y18TdAQQ6PpN4Ikhw0BoSsJp0gyqLGY8OHetKlit1HHruIe004QZIQCbsaQR96aIwoG5+RHRnnXwXo9TXPIQGuejBCUt+akionEW06qcf6x5+Arpyzeg6UUhx9QCQwNrmYo+Owq/tv/hx6u8uOwi7Zth6A2hoNI+m8K9O3H4ew4HUXra4CQB4nuH0+u9b0W69qmbaNeR7Z+6tDBwFN94TL9XxDmpLHc6u349h6aST83+ooDq+arC3XaTYlEw9iz07rlq1qmCs+QAAC9UZEnPAAae3Weah3Pku6zWKrQ0EiMu1eu2Pk8htxWUeYmP/6IJ3e//vjuXICRug4/JxBGRatPGIrh6dCNeeEFg/auRpZRtbtxh/yzKvY+3uHE6M4/89Z1pitwyNN6GCsvPci8p4U9V2YvttbTgW0XJ6IVzCxuwuKhvFk+4VozYtNgI6HgadTSHRTt+cuyARuALvv2nRZNV1DEpjaQUgXEaSxXYa9hov6IY4qZ35QLcwLJVBUyzcGS5HIiw0NsRxR/FHBCaup+1o1RIuzrJ6H85ttuVUJCJUV+MBriit3VE5RSX00+TTLIwNfewy0LLrCO+rfaoEaUIkWYiYIFa+V0CHsYBwaapL9o6fLV2KiL+RH2FRzbWDpPGUTXa9nxTP2eco5SXYa7gcEQyDaeX+U0eA+B5uTilk06ctu/k/tJB2Xl9qzG3y2h0W0QeujcG6echeUkvBJ+EHPetSzHi2HKTU5kwnw7z/CSbX1zY9Pnlu1zsWfmtzTypejQJwy9FnTVAHm5En2On4FVZcRWw4LlNqkxebGdwtU9Bq/DRukVSSoW0aI9VrCCbyIykZ7FM4HEjLRUFX5Cl2c5CcLf9+Th3t3BCmLDIgvUUDmk7RjrJ7a+3ouMmuXiAgVhNHfe1UgTKMoZBZdimTkjlZY2zKWa7X06mXTXzZPDjCSVxPY/8y3caOXcakHJDYhaUX/kOWbyRBxkDKcIVKSFeEwpwaDF2IagFtHVwOgOHAmrdrD3hNLYe6Tm0o71XaSmSDFqJdXTW7MTs5dvU6fSeVVQPGRW6evGQY6LxvCGfY3IvXgU7JGdzF1hoevuq7b1D5CtstBUxpAV5Kv+aoaZtBM58Xi4dBhSYNTS5IASmdFEUDYLZEyuYQLpuqx+hUZ6Drw2sgaxj+opXzvm8uUNIbm6q9L4/iu+4ZSYCiE/c7Ct44PdqLD36oOeQq8sR0D43w9MkY9nmIv6TEGuExNrI3bJUgj+zTPLcaUdHhW6+0UsLWpg55eVw9KJA60HLqYOb4YfmJ9ZJKZEYm5b29ORozP4wJD3Ha+ghyJ4gc5IYZ+DB52Zyo4Fk4FE+WCCe7b+3JqIlkExswY2khceGfOHMmuCLZ3FB75r9MTWf1GgB4BVDrTAAsDaqQ+hZoENpEs3/mnqAsp3uizjAy+TqMyMgbBULPBowqca8kx5OqbRtiXnRpZQLh2Ru5EUgkj2CP43GefeDT9nBEjnZRsaC+LiOC1cM5IjwYDfTyBqlRS3iy+xJVQd/CLT9Y4H+zYlBMDwNVHyf8UDfduwqcJe2/L7RHY3MduoYLMPRhpBSujeaQ+oL2VkURpv/+4F1RVaHeBWcO7O7LqOgBy8tid7Ma6qxq/LhgRYZYPvwS9Zl7MPNUa4pxyQhF3aMGbE9zccFUWqTqXQfgzc6qZ27zompj9o99Bx+YojlDvZC0tmjZR0zFlGY5k8ugnR2GsAm9wq5GkKvPR2wuxst6MB/jTAo/HJWfpr6Zfhi3C2FmQhZZqXiMCPui3c+/TPRD0NhGHV4/KQc2QxMhKJ5xJCNuPr+g8+e1kJIc6XhQ2MQnXNpzVJYMKLL5DoiYmKvr3vJkDewW7ll4ND5HLjYDpCM8ttvGQTGjYc2Ii+RejjifBlPwruNVkY0CVJ2Y5KcjN7XfnBVDPJHT+VyXaG991YkW08s3CVHankZSwUIJ/kvDC9b0xbamwve//oHvGHnCA2gvnUn8Ap4f7kluCaW0AAAAAElFTkSuQmCC'
-  )
+  const icon = nativeImage.createFromPath(getIconPath())
 
   tray = new Tray(icon)
   tray.setToolTip(APP_NAME)
