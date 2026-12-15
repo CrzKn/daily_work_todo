@@ -205,6 +205,7 @@ Daily_Work_Todo/
 │   │   └── main.js
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
+├── sql/schema.sql                 # MySQL 8.0 完整建表与种子脚本（dev profile 使用）
 ├── docs/screenshots/              # README 介绍图与功能界面截图
 ├── desktop/                      # Electron 桌面外壳：main.js、electron-builder.yml、icons/、build-jre.ps1、runtime/（裁剪 JRE）、dist/（打包产物）
 ├── build/package.ps1             # 一键构建：前端 build → 后端 package → jlink → Electron 打包
