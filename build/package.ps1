@@ -1,10 +1,7 @@
-# Daily Work Todo 桌面版一键构建脚本
+﻿# Daily Work Todo 桌面版一键构建脚本
 # 流程：前端 build → 后端 package → jlink 裁剪 JRE → Electron 打包
 # 前提：JDK 17、Node 22+、jlink 可用
 # 用法：.\build\package.ps1 [-SkipFrontend] [-SkipBackend] [-SkipJRE] [-SkipElectron]
-
-$ErrorActionPreference = "Stop"
-$ProjectRoot = Split-Path -Parent $PSScriptRoot
 
 # ========== 可选跳过开关 ==========
 param(
@@ -13,6 +10,9 @@ param(
     [switch]$SkipJRE,
     [switch]$SkipElectron
 )
+
+$ErrorActionPreference = "Stop"
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
 
 function Step([string]$name) {
     Write-Host ""
@@ -26,7 +26,7 @@ function CheckFile([string]$path, [string]$label) {
         Write-Error "$label 未找到: $path"
         exit 1
     }
-    Write-Host "  ✓ $label: $path" -ForegroundColor Green
+    Write-Host "  ✓ ${label}: $path" -ForegroundColor Green
 }
 
 # ========== 1. 前端 build ==========
