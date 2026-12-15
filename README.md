@@ -2,15 +2,16 @@
 
 # Daily Work Todo
 
-**一个前后端分离的个人任务管理系统**
+**一个打包成 Windows 桌面应用（exe）的个人任务管理系统**
 
-Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周期任务、归档、统计与站内通知；开发时也可切换 MySQL 8。
+Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周期任务、归档、统计与站内通知；Electron 外壳 + 内嵌 JRE，双击 exe 即可使用，无需安装 JDK、Node 或数据库；开发时也可切换 MySQL 8。
 
 [![Version](https://img.shields.io/badge/version-0.0.1-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
 [![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)](https://vite.dev/)
+[![Electron](https://img.shields.io/badge/Electron-33-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![H2](https://img.shields.io/badge/H2-2.4.240-007396?style=flat-square)](https://www.h2database.com/)
 
 [![Stars](https://img.shields.io/github/stars/CrzKn/daily_work_todo?style=flat-square)](https://github.com/CrzKn/daily_work_todo/stargazers)
@@ -24,7 +25,7 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
   <img src="docs/screenshots/intro-cover.png" alt="Daily Work Todo 项目封面" width="620">
 </p>
 
-> **注意**：当前系统为**单用户、无登录鉴权**设计，适合在本机或可信内网使用。
+> **注意**：当前系统为**单用户、无登录鉴权**设计，服务只监听本机回环地址 `127.0.0.1`，适合在本机或可信内网使用。
 
 ---
 
@@ -35,6 +36,7 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
 - [技术栈](#技术栈)
 - [项目结构](#项目结构)
 - [快速开始](#快速开始)
+- [构建桌面版（exe）](#构建桌面版exe)
 - [定时任务与配置](#定时任务与配置)
 - [数据导入导出](#数据导入导出)
 - [常见问题](#常见问题)
@@ -155,6 +157,8 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
 
 一套很常见的技术组合，自己一个人就能跑起来：Java 17 + Spring Boot 4 + MyBatis-Plus + H2 文件数据库，前端 Vue 3 + Vite + ECharts。默认启动会自动建库建表，无需安装数据库；需要沿用已有 MySQL 8 数据时可启用 `dev` 配置。前端不引路由，也不引 UI 组件库，页面切换靠 hash 加动态组件；构建用 Maven Wrapper，不用单独装 Maven。
 
+交付形态是 **Windows 桌面应用**：Electron 做外壳，`jlink` 裁剪出一份最小 JRE，和后端 fat jar 一起打进 NSIS 安装包。装好的机器不需要 JDK、Node、MySQL，也不用开浏览器——双击图标，Electron 负责挑空闲端口、拉起后端、等接口就绪后再显示窗口；点关闭按钮只是缩到托盘，后端继续在后台跑定时任务。
+
 刷新页面或浏览器前进后退，当前模块和设置里的子页面都能恢复，不会被打回首页。
 
 <p align="center">
@@ -170,8 +174,9 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
 | 前端 | Vue、Vite、ECharts | Vue 3.5；Vite 8；ECharts 6 |
 | Node.js | 见 [`daily_work_todo_front/package.json`](daily_work_todo_front/package.json) | `^22.18.0` 或 `>=24.12.0` |
 | 构建 | Maven Wrapper、npm | 无需单独安装 Maven 即可使用 `mvnw.cmd` |
+| 桌面端 | Electron、electron-builder、NSIS、jlink | Electron 33；electron-builder 25；内嵌 jlink 裁剪的 JRE 17；产物为 Windows x64 安装包与便携包 |
 
-后端服务默认端口为 **38080**，默认仅监听 `127.0.0.1`。所有 REST 接口由 [`WebMvcConfig`](src/main/java/com/daily_work_todo/config/WebMvcConfig.java) 统一追加 `/api` 前缀；前端请求 `/api/*` 在开发环境由 Vite 代理到后端（不再去前缀），在生产环境由 Spring Boot 同源直接提供。前端静态资源构建后内嵌到 jar，打包产物包含前后端。
+后端服务默认端口为 **38080**，默认仅监听 `127.0.0.1`；桌面版由 Electron 自动探测空闲端口（`38080` → `38081` → `18080` → 系统分配）。所有 REST 接口由 [`WebMvcConfig`](src/main/java/com/daily_work_todo/config/WebMvcConfig.java) 统一追加 `/api` 前缀；前端请求 `/api/*` 在开发环境由 Vite 代理到后端（不再去前缀），在生产环境由 Spring Boot 同源直接提供。前端静态资源构建后内嵌到 jar，打包产物包含前后端；桌面版再把 jar 与裁剪 JRE 一起打进安装包。
 
 ## 项目结构
 
@@ -201,6 +206,8 @@ Daily_Work_Todo/
 │   ├── vite.config.js             # 开发服务器及 /api 代理
 │   └── package.json
 ├── docs/screenshots/              # README 介绍图与功能界面截图
+├── desktop/                      # Electron 桌面外壳：main.js、electron-builder.yml、icons/、build-jre.ps1、runtime/（裁剪 JRE）、dist/（打包产物）
+├── build/package.ps1             # 一键构建：前端 build → 后端 package → jlink → Electron 打包
 ├── mvnw / mvnw.cmd
 └── pom.xml
 ```
@@ -209,7 +216,20 @@ Daily_Work_Todo/
 
 以下命令均在项目根目录下执行。Windows PowerShell 不支持直接使用 `&&`，请分步执行。
 
-### 1. 启动后端（默认 H2）
+### 1. 直接使用 Windows 桌面版（推荐）
+
+不需要安装 JDK、Node 或任何数据库，双击安装包即可：
+
+1. 运行 `desktop/dist/DailyWorkTodo Setup 0.0.1.exe`，按向导完成用户级安装（无需管理员权限），桌面和开始菜单会生成 `DailyWorkTodo` 快捷方式。
+2. 或解压便携包 `desktop/dist/DailyWorkTodo-0.0.1-win.zip`，直接运行其中的 `DailyWorkTodo.exe`。
+
+启动后由 Electron 自动探测空闲端口（依次尝试 `38080`、`38081`、`18080`，最后由系统分配）、拉起内嵌 JRE 里的后端 jar，接口就绪后打开主窗口。
+
+- 数据文件：`%APPDATA%\DailyWorkTodo\data\dwt.mv.db`
+- 运行日志：`%APPDATA%\DailyWorkTodo\logs\`
+- 窗口关闭按钮只是最小化到托盘（后端继续运行，定时任务照常执行），右键托盘图标选择「退出」才会结束后端进程；托盘菜单还可直接「打开数据目录」。
+
+### 2. 本地开发：启动后端（默认 H2）
 
 无需安装 MySQL，直接执行：
 
@@ -233,7 +253,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:38080/api/prioritys/list"
 
 后端修改后需要重新编译或重启服务。新增接口若返回 `404`/`405`，先确认运行的是否为最新代码。
 
-### 2. 可选：使用已有 MySQL 8
+### 3. 可选：使用已有 MySQL 8
 
 准备好已建表并初始化的 MySQL 数据库后，修改 [`application-dev.yml`](src/main/resources/application-dev.yml) 的数据源，或在当前终端设置环境变量：
 
@@ -247,7 +267,7 @@ $env:SPRING_PROFILES_ACTIVE = "dev"
 
 `dev` profile 不会执行 H2 初始化脚本。已有 MySQL 旧库仍需先核对并补齐 `is_history`、`archived_time`、`deadline_time`、`sort_order`、`cron_expression` 等历史增量字段。
 
-### 3. 启动前端
+### 4. 本地开发：启动前端
 
 另开一个终端，进入前端目录：
 
@@ -270,7 +290,7 @@ npm.cmd run dev -- --port 3000
 转发为：  http://localhost:38080/api/personalTask/page?page=1&size=20
 ```
 
-### 4. 构建：一键全栈 jar
+### 5. 构建：一键全栈 jar（不含桌面外壳）
 
 前端构建产物直接输出到后端的 `src/main/resources/static/`，随后打包后端即可得到一个包含前端的 fat jar：
 
@@ -295,6 +315,59 @@ java -jar target/back-0.0.1-SNAPSHOT.jar
 
 后端测试主要是 Spring 上下文加载测试，默认使用 H2，不依赖外部 MySQL；它不等于完整的业务自动化测试。
 
+## 构建桌面版（exe）
+
+前提：Windows x64、JDK 17（含 `jlink`）、Node 22+。
+
+一键构建（前端 build → 后端 package → jlink 裁剪 JRE → Electron 打包）：
+
+```powershell
+.\build\package.ps1
+```
+
+已完成的步骤可跳过：`.\build\package.ps1 -SkipFrontend -SkipBackend -SkipJRE -SkipElectron`。
+
+分步执行：
+
+```powershell
+# 1. 前端 build（产物输出到 src/main/resources/static/）
+cd daily_work_todo_front
+npm.cmd install
+npm.cmd run build
+cd ..
+
+# 2. 后端 package（含前端静态资源）
+.\mvnw.cmd clean package -DskipTests
+
+# 3. 裁剪内嵌 JRE（JDK 17，JDK 路径写在 build-jre.ps1 顶部）
+cd desktop
+.\build-jre.ps1
+
+# 4. Electron 依赖 + 打包（走国内镜像）
+$env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+$env:ELECTRON_BUILDER_BINARIES_MIRROR = "https://npmmirror.com/mirrors/electron-builder-binaries/"
+npm.cmd install --registry=https://registry.npmmirror.com
+npx.cmd electron-builder --win --x64
+cd ..
+```
+
+产物位于 `desktop/dist/`：
+
+| 产物 | 说明 |
+|---|---|
+| `DailyWorkTodo Setup 0.0.1.exe` | NSIS 安装包，用户级安装，无需管理员权限 |
+| `DailyWorkTodo-0.0.1-win.zip` | 便携包，解压即用 |
+| `win-unpacked/DailyWorkTodo.exe` | 未压缩的可运行目录 |
+
+安装包内 `resources/app/dwt.jar` 是后端 fat jar，`resources/runtime/` 是裁剪后的 JRE；卸载不会删除 `%APPDATA%\DailyWorkTodo` 下的数据。
+
+构建注意事项：
+
+- `jlink` 的输出参数是 `--output`（不是 `--dest`）；`java.beans` 在 JDK 17 已并入 `java.base`，不要单独列出。
+- `desktop/build-jre.ps1` 顶部的 `$JDK_HOME` 是硬编码路径，升级或换装 JDK 时需要同步修改。
+- Electron zip 若没被 `extract-zip` 完整解压（`node_modules\electron\dist` 下没有 `electron.exe`），用 PowerShell `Expand-Archive` 从 `%LOCALAPPDATA%\electron\Cache` 手动解压。
+- `electron-builder.yml` 已配置 `electronDownload.mirror`；不配会从 GitHub 下载超时。
+
 ## 定时任务与配置
 
 定时任务均使用 `Asia/Shanghai` 时区：
@@ -316,6 +389,8 @@ notification:
 
 周期生成也会在特定页面访问、新建或修改规则、启用规则时由前端触发。应用停止期间不会执行定时任务；重新启动或访问相关页面后，可在规则允许范围内补生成到期任务。单条规则单次最多补生成 1000 期，且不会回补规则创建日期之前的任务。
 
+桌面版把窗口关闭到托盘时后端仍在运行，定时任务照常执行；只有从托盘「退出」或关机后才会停止，下次启动时补生成。
+
 周期类型支持每日、每周、每月和自定义 cron。自定义 cron 按**日期**粒度生效，每天最多生成 1 条任务，支持 5 位（分 时 日 月 周）或 6 位（秒 分 时 日 月 周），月/周字段可用 `JAN`～`DEC`、`MON`～`SUN` 缩写，日字段支持 `L`（当月最后一天）。日字段与周字段不能同时指定，需用 `?` 占位其中一个，例如 `0 9 * * 1-5` 表示工作日各生成一条。
 
 ## 数据导入导出
@@ -329,7 +404,7 @@ notification:
 - **覆盖导入（overwrite）**：先物理清空全部任务和周期规则，再导入文件内容；页面会二次确认，操作不可恢复。
 - 导入任务会保留创建、更新、归档、截止时间及排序值；周期规则的生成执行记录会重置。
 
-> 覆盖导入前建议先导出当前数据，并另行备份 H2 数据目录（默认 `./data/`）或 MySQL 数据库。
+> 覆盖导入前建议先导出当前数据，并另行备份 H2 数据目录（开发模式默认 `./data/`，桌面版为 `%APPDATA%\DailyWorkTodo\data\`）或 MySQL 数据库。
 
 ## 常见问题
 
@@ -345,6 +420,7 @@ notification:
 
 - 后端端口可通过 `DWT_PORT` 或 `SERVER_PORT` 修改；修改后也要同步调整 `daily_work_todo_front/vite.config.js` 中的代理目标。
 - 前端端口可通过 `npm.cmd run dev -- --port 3000` 指定，然后访问终端提示的新地址。
+- 桌面版无需手动处理：Electron 会自动避开被占用的端口（`38080` → `38081` → `18080` → 系统分配）。
 
 </details>
 
@@ -376,6 +452,27 @@ notification:
 
 </details>
 
+<details>
+<summary><b>桌面版点关闭按钮后程序没退出</b></summary>
+
+关闭按钮只是把窗口最小化到托盘，后端仍在运行。需要彻底退出时，右键托盘图标选择「退出」；托盘菜单里的「打开数据目录」可直接定位到数据文件夹。
+
+</details>
+
+<details>
+<summary><b>桌面版启动失败或一直停在启动阶段</b></summary>
+
+先看 `%APPDATA%\DailyWorkTodo\logs\` 下的后端日志。后端 60 秒内没有就绪会弹出「启动失败」，常见原因是数据目录不可写，或内嵌的 `java.exe` 被安全软件拦截。
+
+</details>
+
+<details>
+<summary><b>找不到桌面版的数据文件</b></summary>
+
+桌面版数据在 `%APPDATA%\DailyWorkTodo\data\dwt.mv.db`，不在安装目录。卸载程序不会删除该目录，重装后数据仍在；备份建议同时使用「设置 → 数据导入导出」导出 JSON。
+
+</details>
+
 ## 开发约定
 
 - 任务、标签、状态、优先级等实体主键由 MyBatis-Plus 的 `ASSIGN_UUID` 生成；新增实体时保持一致。
@@ -384,16 +481,18 @@ notification:
 - 任务标签在数据库中以英文逗号分隔的 ID 字符串保存，查询多标签时使用 `LOCATE` 配合逗号边界完整匹配，同时兼容 H2 与 MySQL。
 - 前端没有引入 Vue Router 和 UI 组件库，页面切换基于 hash 和动态组件。
 - 统计页及其图表依赖采用异步加载，ECharts 会形成独立分包。
+- 桌面版打包配置集中在 `desktop/electron-builder.yml`：后端 fat jar 与裁剪 JRE 通过 `extraResources` 打入 `resources/`，新增随包资源需同步该配置。
 
 ## 版本信息
 
 | 项目 | 值 |
 |---|---|
 | 当前版本 | `0.0.1`（对应 [`pom.xml`](pom.xml) 中的 `0.0.1-SNAPSHOT`） |
+| 桌面版产物 | `DailyWorkTodo Setup 0.0.1.exe`、`DailyWorkTodo-0.0.1-win.zip`（`desktop/dist/`） |
 | 默认分支 | `master` |
 | 仓库地址 | <https://github.com/CrzKn/daily_work_todo> |
 
-版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程。
+版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程；桌面版版本号取自 `desktop/package.json`。
 
 ---
 
