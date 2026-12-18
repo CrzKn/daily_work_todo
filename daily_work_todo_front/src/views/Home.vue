@@ -132,7 +132,9 @@ onBeforeUnmount(() => {
     </aside>
 
     <main class="content">
-      <component :is="activeComponent" v-if="activeComponent" />
+      <div class="content-inner">
+        <component :is="activeComponent" v-if="activeComponent" />
+      </div>
     </main>
   </div>
 </template>
@@ -226,5 +228,12 @@ onBeforeUnmount(() => {
   min-width: 0;
   background: var(--bg-page);
   overflow-y: auto;
+}
+
+.content-inner {
+  width: 100%;
+  max-width: 1600px;
+  height: 100%;
+  margin: 0 auto;
 }
 </style>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Tray, Menu, nativeImage } = require('electron')
+const { app, BrowserWindow, Tray, Menu, nativeImage, session } = require('electron')
 const path = require('path')
 const net = require('net')
 const http = require('http')
@@ -167,7 +167,7 @@ function killBackend() {
     try { backendProcess.kill() } catch (e) {}
 
     // 兜底：taskkill /T /F 树杀
-    exec(`taskkill /PID ${pid} /T /F`, (err) => {
+    exec(`taskkill /PID ${pid} /T /F`, { windowsHide: true }, (err) => {
       if (err) console.warn('taskkill failed:', err.message)
       backendProcess = null
       resolve()
@@ -252,6 +252,11 @@ async function start() {
 
   await app.whenReady()
 
+  // 清除 HTTP 磁盘缓存：jar 内资源的 Last-Modified 固定为 1980-02-01，
+  // Chromium 启发式缓存（(now - Last-Modified) × 10%）会认为页面数年不过期，
+  // 导致重新打包后仍从磁盘缓存加载旧 UI，必须每次启动清一次
+  await session.defaultSession.clearCache()
+
   try {
     // 1) 选端口
     backendPort = await findFreePort()
@@ -278,8 +283,19 @@ async function start() {
 }
 
 // ─── 退出清理 ───────────────────────────────────────────────────
-app.on('before-quit', async () => {
+// Electron 不会等待 async 的 before-quit 处理器执行完就退出进程，
+// 必须 preventDefault 暂停退出，等备份与杀后端完成后再重新 app.quit()，
+// 否则后端 java.exe 会被遗留
+let quitCleanupStarted = false
+let quitCleanupDone = false
+
+app.on('before-quit', async (event) => {
   app.isQuitting = true
+
+  if (quitCleanupDone) return          // 清理已完成：放行退出
+  event.preventDefault()               // 暂停退出流程
+  if (quitCleanupStarted) return       // 清理进行中：忽略重复触发的退出请求
+  quitCleanupStarted = true
 
   // 1) 退出前尝试备份
   if (backendPort) {
@@ -295,6 +311,10 @@ app.on('before-quit', async () => {
 
   // 2) 杀后端进程
   await killBackend()
+
+  // 3) 清理完成，重新触发退出（再次进入 before-quit 时直接放行）
+  quitCleanupDone = true
+  app.quit()
 })
 
 app.on('window-all-closed', (e) => {

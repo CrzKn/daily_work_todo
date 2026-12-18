@@ -75,6 +75,10 @@ import Home from './views/Home.vue'
   --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.2);
   --shadow-tooltip: 0 6px 18px rgba(0, 0, 0, 0.2);
   --shadow-switch-knob: 0 1px 2px rgba(0, 0, 0, 0.2);
+
+  /* 滚动条 */
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
 }
 
 :root[data-theme='dark'] {
@@ -130,6 +134,10 @@ import Home from './views/Home.vue'
   --shadow-pop: 0 12px 28px rgba(0, 0, 0, 0.6);
   --shadow-modal: 0 12px 32px rgba(0, 0, 0, 0.65);
   --shadow-tooltip: 0 6px 18px rgba(0, 0, 0, 0.5);
+
+  /* 滚动条 */
+  --scrollbar-thumb: #4b5563;
+  --scrollbar-thumb-hover: #6b7280;
 }
 
 body {
@@ -138,5 +146,36 @@ body {
     sans-serif;
   background: var(--bg-page);
   color: var(--text-primary);
+}
+
+/* 全局滚动条：10px 细胶囊、透明槽、无箭头按钮，浅色/深色随主题变量切换。
+   仅使用 ::-webkit-scrollbar，不叠加 scrollbar-width/scrollbar-color（Chrome 121+ 会让 webkit 规则失效） */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  background-clip: content-box;
+  border: 2px solid transparent;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
 }
 </style>

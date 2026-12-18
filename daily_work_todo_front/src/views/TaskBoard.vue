@@ -1290,6 +1290,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   gap: 12px;
+  justify-content: safe center;
   overflow-x: auto;
 }
 
