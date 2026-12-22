@@ -23,7 +23,7 @@ public interface PersonalTaskMapper extends BaseMapper<PersonalTask> {
     long countBoardTasks(@Param("q") PersonalTaskQuery query);
 
     /**
-     * 分页查询看板任务：按优先级排序值升序 → 创建时间降序 → 更新时间降序
+     * 分页查询看板任务：手动排序值优先 → 优先级排序值升序 → 创建时间降序 → 更新时间降序
      */
     List<PersonalTask> selectBoardTasks(@Param("q") PersonalTaskQuery query,
                                         @Param("offset") long offset,
