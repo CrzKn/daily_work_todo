@@ -21,8 +21,11 @@ const open = ref(false)
 const triggerRef = ref(null)
 const panelStyle = ref({})
 const view = ref(currentView())
-const hour = ref(0)
-const minute = ref(0)
+// 时分默认留空，未手动选择时按「当天 23:59」处理，避免带出当前时刻导致选中当天无法保存
+const hour = ref(null)
+const minute = ref(null)
+// 打开面板时刷新，用于生成快捷时间并判断「今天 18:00」是否已过去
+const nowTs = ref(Date.now())
 // 面板视图：day 日期网格、year 年份网格、month 月份网格
 const mode = ref('day')
 const yearStart = ref(0)
@@ -57,21 +60,22 @@ const displayText = computed(() => {
   if (!value) return ''
   const date = `${value.year}-${pad(value.month + 1)}-${pad(value.day)}`
   if (props.type !== 'datetime') return date
-  return `${date} ${pad(value.hour ?? 0)}:${pad(value.minute ?? 0)}`
+  if (value.hour === null || value.minute === null) return date
+  return `${date} ${pad(value.hour)}:${pad(value.minute)}`
 })
 
 const placeholderText = computed(
   () => props.placeholder || (props.type === 'datetime' ? '选择日期时间' : '选择日期'),
 )
 
-// 同步外部值到面板：月份定位到已选月份，时分取已选值
+// 同步外部值到面板：月份定位到已选月份，时分取已选值（无时分则保持空）
 watch(
   parsed,
   (value) => {
     if (!value) return
     view.value = { year: value.year, month: value.month }
-    if (value.hour !== null) hour.value = value.hour
-    if (value.minute !== null) minute.value = value.minute
+    hour.value = value.hour
+    minute.value = value.minute
   },
   { immediate: true },
 )
@@ -143,7 +147,7 @@ function toggle() {
   if (trigger) {
     const rect = trigger.getBoundingClientRect()
     const panelWidth = 288
-    const panelHeight = props.type === 'datetime' ? 436 : 392
+    const panelHeight = props.type === 'datetime' ? 478 : 392
     const left = Math.min(rect.left, window.innerWidth - panelWidth - 8)
     const openUp = rect.bottom + panelHeight + 8 > window.innerHeight && rect.top > panelHeight
     panelStyle.value = {
@@ -153,19 +157,81 @@ function toggle() {
   }
   if (!parsed.value) {
     view.value = currentView()
-    const now = new Date()
-    hour.value = now.getHours()
-    minute.value = now.getMinutes()
+    hour.value = null
+    minute.value = null
   }
+  nowTs.value = Date.now()
   mode.value = 'day'
   open.value = true
 }
 
-function formatDay(day) {
-  const date = `${view.value.year}-${pad(view.value.month + 1)}-${pad(day)}`
-  if (props.type !== 'datetime') return date
-  return `${date}T${pad(hour.value)}:${pad(minute.value)}`
+// 快捷时间：只保留可选（晚于当前时刻）的项，今天 18:00 已过则不显示
+const quickTimes = computed(() => {
+  const base = new Date(nowTs.value)
+  const today18 = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 18, 0, 0, 0)
+  const tomorrow9 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0)
+  const daysToNextMon = (8 - base.getDay()) % 7 || 7
+  const nextMon9 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + daysToNextMon, 9, 0, 0, 0)
+  return [
+    { label: '今天 18:00', value: today18 },
+    { label: '明天 09:00', value: tomorrow9 },
+    { label: '下周一 09:00', value: nextMon9 },
+  ].filter((item) => item.value.getTime() > nowTs.value)
+})
+
+function selectQuick(item) {
+  const date = item.value
+  hour.value = date.getHours()
+  minute.value = date.getMinutes()
+  view.value = { year: date.getFullYear(), month: date.getMonth() }
+  emit(
+    'update:modelValue',
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`,
+  )
+  mode.value = 'day'
+  open.value = false
 }
+
+// 未手动选择时/分时，以当天 23:59 作为截止时间
+function fillTimeDefaults() {
+  if (hour.value === null) hour.value = 23
+  if (minute.value === null) minute.value = 59
+}
+
+function composeValue(dateStr) {
+  if (props.type !== 'datetime') return dateStr
+  fillTimeDefaults()
+  return `${dateStr}T${pad(hour.value)}:${pad(minute.value)}`
+}
+
+function formatDay(day) {
+  return composeValue(`${view.value.year}-${pad(view.value.month + 1)}-${pad(day)}`)
+}
+
+// 已选日期是否为今天；未选日期时按今天估算，用于过滤不能选的时分
+function isTodaySelected() {
+  const value = parsed.value
+  const now = new Date(nowTs.value)
+  if (!value) return true
+  return value.year === now.getFullYear() && value.month === now.getMonth() && value.day === now.getDate()
+}
+
+// 小时下拉：当天时只列出晚于当前小时（当前分钟已 59 则当前小时也不列）
+const availableHours = computed(() => {
+  if (!isTodaySelected()) return HOURS
+  const now = new Date(nowTs.value)
+  return HOURS.filter((h) => h > now.getHours() || (h === now.getHours() && now.getMinutes() < 59))
+})
+
+// 分钟下拉：当天且落在当前小时时，只列出晚于当前分钟的选项
+const availableMinutes = computed(() => {
+  if (!isTodaySelected()) return MINUTES
+  const now = new Date(nowTs.value)
+  const h = hour.value ?? now.getHours()
+  if (h > now.getHours()) return MINUTES
+  if (h < now.getHours()) return []
+  return MINUTES.filter((m) => m > now.getMinutes())
+})
 
 function isDisabled(day) {
   if (!minDate.value) return false
@@ -180,6 +246,16 @@ function isSelected(day) {
 
 function selectDay(day) {
   if (day === null || isDisabled(day)) return
+  nowTs.value = Date.now()
+  // 切到当天时，已选时分若已过去则清空，退回默认 23:59，保证选出的时间一定在未来
+  if (props.type === 'datetime' && (hour.value !== null || minute.value !== null)) {
+    const h = hour.value ?? 0
+    const m = minute.value ?? 0
+    if (new Date(view.value.year, view.value.month, day, h, m).getTime() <= nowTs.value) {
+      hour.value = null
+      minute.value = null
+    }
+  }
   emit('update:modelValue', formatDay(day))
 }
 
@@ -190,13 +266,17 @@ function confirm() {
 }
 
 function onTimeChange() {
-  const value = parsed.value
-  if (value) {
-    emit('update:modelValue', `${value.year}-${pad(value.month + 1)}-${pad(value.day)}T${pad(hour.value)}:${pad(minute.value)}`)
-    return
+  nowTs.value = Date.now()
+  const now = new Date(nowTs.value)
+  // 时分只在用户选择后生效；缺失的另一半取当前可用的最近时间
+  if (hour.value === null) hour.value = isTodaySelected() ? now.getHours() : 0
+  if (minute.value === null) {
+    const sameHourToday = isTodaySelected() && hour.value === now.getHours()
+    minute.value = sameHourToday ? Math.min(59, now.getMinutes() + 1) : 0
   }
-  const now = new Date()
-  emit('update:modelValue', `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(hour.value)}:${pad(minute.value)}`)
+  const value = parsed.value
+  if (!value) return
+  emit('update:modelValue', `${value.year}-${pad(value.month + 1)}-${pad(value.day)}T${pad(hour.value)}:${pad(minute.value)}`)
 }
 
 function shiftMonth(step) {
@@ -207,7 +287,7 @@ function shiftMonth(step) {
 function selectToday() {
   const now = new Date()
   const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-  emit('update:modelValue', props.type === 'datetime' ? `${date}T${pad(hour.value)}:${pad(minute.value)}` : date)
+  emit('update:modelValue', composeValue(date))
   view.value = currentView()
   mode.value = 'day'
   open.value = false
@@ -317,12 +397,26 @@ onBeforeUnmount(() => {
       <div v-if="type === 'datetime' && mode === 'day'" class="dp-time">
         <span class="dp-time-label">时间</span>
         <select v-model.number="hour" class="dp-time-select" aria-label="小时" @change="onTimeChange">
-          <option v-for="h in HOURS" :key="h" :value="h">{{ pad(h) }}</option>
+          <option :value="null">时</option>
+          <option v-for="h in availableHours" :key="h" :value="h">{{ pad(h) }}</option>
         </select>
         <span class="dp-time-sep">:</span>
         <select v-model.number="minute" class="dp-time-select" aria-label="分钟" @change="onTimeChange">
-          <option v-for="m in MINUTES" :key="m" :value="m">{{ pad(m) }}</option>
+          <option :value="null">分</option>
+          <option v-for="m in availableMinutes" :key="m" :value="m">{{ pad(m) }}</option>
         </select>
+      </div>
+
+      <div v-if="type === 'datetime' && mode === 'day'" class="dp-quick">
+        <button
+          v-for="item in quickTimes"
+          :key="item.label"
+          type="button"
+          class="dp-quick-btn"
+          @click="selectQuick(item)"
+        >
+          {{ item.label }}
+        </button>
       </div>
 
       <div class="dp-footer">
@@ -564,6 +658,31 @@ onBeforeUnmount(() => {
 .dp-time-sep {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.dp-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 2px 0;
+}
+
+.dp-quick-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--accent);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-weak);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.dp-quick-btn:hover {
+  background: var(--bg-muted);
+  border-color: var(--accent-border-strong);
 }
 
 .dp-footer {

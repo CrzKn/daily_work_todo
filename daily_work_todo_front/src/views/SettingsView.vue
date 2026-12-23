@@ -325,6 +325,6 @@ onBeforeUnmount(() => {
 .settings-content {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
 </style>

@@ -136,6 +136,20 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     }
 
     /**
+     * 清理某任务的截止类通知：截止时间变更后旧提醒已失效，删除后由下一轮扫描按新时间重新计算
+     */
+    @Override
+    public int clearDeadlineNotifications(String ptId) {
+        if (ptId == null || ptId.isEmpty()) {
+            return 0;
+        }
+        return baseMapper.delete(Wrappers.<Notification>lambdaQuery()
+                .and(w -> w.likeRight(Notification::getBizKey, TYPE_DEADLINE_SOON + ":" + ptId + ":")
+                        .or()
+                        .likeRight(Notification::getBizKey, TYPE_OVERDUE + ":" + ptId + ":")));
+    }
+
+    /**
      * 计入历史回看的状态集合，用于排除已完成任务
      */
     private Set<String> historyStatusIds() {

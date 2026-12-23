@@ -711,7 +711,7 @@ function onCardDragLeave(task, event) {
   }
 }
 
-// 拖到卡片上：跨列仅修改状态并清除手动排序位置，同列为手动排序
+// 拖到卡片上：跨列修改状态并由后端按优先级归位，同列为手动排序
 async function onCardDrop(column, task) {
   const taskId = draggedId.value
   if (!taskId) {
@@ -1290,6 +1290,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: flex;
   gap: 12px;
+  justify-content: safe center;
   overflow-x: auto;
 }
 

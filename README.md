@@ -6,7 +6,8 @@
 
 Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周期任务、归档、统计与站内通知；Electron 外壳 + 内嵌 JRE，双击 exe 即可使用，无需安装 JDK、Node 或数据库；开发时也可切换 MySQL 8。
 
-[![Version](https://img.shields.io/badge/version-0.0.1-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
+[![Version](https://img.shields.io/badge/version-0.0.2-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
+[![Release](https://img.shields.io/github/v/release/CrzKn/daily_work_todo?style=flat-square&label=release)](https://github.com/CrzKn/daily_work_todo/releases)
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Vue](https://img.shields.io/badge/Vue-3.5-42B883?style=flat-square&logo=vuedotjs&logoColor=white)](https://vuejs.org/)
@@ -74,7 +75,7 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
 
 ### 任务看板
 
-按状态分列（默认待规划、待办、进行中、已完成），一屏看完所有正在做的事。卡片上直接带优先级、标签、创建时间和截止时间，不用点进去才知道；拖一下卡片就换状态，同一列里也能手动调顺序，每一列还能单独收起、单独分页加载。
+按状态分列（默认待规划、待办、进行中、已完成），一屏看完所有正在做的事。卡片上直接带优先级、标签、创建时间和截止时间，不用点进去才知道；拖一下卡片就换状态，同一列里也能手动调顺序，每一列还能单独收起、单独分页加载。跨列移入时，目标列没有手动顺序就按优先级和时间归位；已有手动顺序则按优先级插入，并保留其他任务的相对顺序，不会再统一沉底。
 
 关键字、优先级、多标签和截止日期可以组合筛选，并且**筛选、分页和排序全部下推到后端 SQL**——前端只拿当页数据，翻页和总数不会对不上。到期未完成的卡片直接标红，配合「今日到期 / 已逾期 / 未来 7 天」快速筛选，今天先干哪件一眼就有答案；多选之后还能批量改状态、优先级、标签或批量删除。
 
@@ -94,7 +95,7 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
   </tr>
 </table>
 
-截止时间有两个约束：新设的时间必须严格晚于当前时间；编辑时如果没有改动原时间，即使它已经过期，也能正常保存其他字段——否则一条过期任务会卡在表单里改都改不了。
+截止时间有两个约束：新设的时间必须严格晚于当前时间；编辑时如果没有改动原时间，即使它已经过期，也能正常保存其他字段——否则一条过期任务会卡在表单里改都改不了。选择器里的时、分默认为空，只点日期时不带出当前时刻，按「当天 23:59」计算；手动选了时或分即按所选值生效，另有「今天 18:00 / 明天 09:00 / 下周一 09:00」快捷时间一键填好。日期为当天时，时、分下拉只列出当前时间之后的选项，已过去的时间不再显示；「今天 18:00」这类已过期的快捷时间也会隐藏。
 
 ### 周期任务
 
@@ -118,7 +119,7 @@ Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周�
 
 ### 站内通知
 
-提醒放在站内，不依赖邮件，也不折腾系统推送：临近截止、已逾期、周期任务生成成功或失败，都会在通知中心留一条记录，每条都带上下文，能直接对上具体是哪件事、什么时候到期。
+提醒放在站内，不依赖邮件，也不折腾系统推送：临近截止、已逾期、周期任务生成成功或失败，都会在通知中心留一条记录，每条都带上下文，能直接对上具体是哪件事、什么时候到期。截止时间改了或清空后，该任务旧的「临近截止 / 已逾期」提醒会被清掉，按新时间重新判断。
 
 未读有角标计数，支持单条已读和全部已读。生成失败也会单独通知——定时任务最怕的就是静默失败，没人知道它没跑。
 
@@ -219,10 +220,10 @@ Daily_Work_Todo/
 
 ### 1. 直接使用 Windows 桌面版（推荐）
 
-不需要安装 JDK、Node 或任何数据库，双击安装包即可：
+不需要安装 JDK、Node 或任何数据库，双击安装包即可。安装包与便携包可直接从 [Releases](https://github.com/CrzKn/daily_work_todo/releases) 页面下载：
 
-1. 运行 `desktop/dist/DailyWorkTodo Setup 0.0.1.exe`，按向导完成用户级安装（无需管理员权限），桌面和开始菜单会生成 `DailyWorkTodo` 快捷方式。
-2. 或解压便携包 `desktop/dist/DailyWorkTodo-0.0.1-win.zip`，直接运行其中的 `DailyWorkTodo.exe`。
+1. 运行 `desktop/dist/DailyWorkTodo Setup 0.0.2.exe`，按向导完成用户级安装（无需管理员权限），桌面和开始菜单会生成 `DailyWorkTodo` 快捷方式。
+2. 或解压便携包 `desktop/dist/DailyWorkTodo-0.0.2-win.zip`，直接运行其中的 `DailyWorkTodo.exe`。
 
 启动后由 Electron 自动探测空闲端口（依次尝试 `38080`、`38081`、`18080`，最后由系统分配）、拉起内嵌 JRE 里的后端 jar，接口就绪后打开主窗口。
 
@@ -356,8 +357,8 @@ cd ..
 
 | 产物 | 说明 |
 |---|---|
-| `DailyWorkTodo Setup 0.0.1.exe` | NSIS 安装包，用户级安装，无需管理员权限 |
-| `DailyWorkTodo-0.0.1-win.zip` | 便携包，解压即用 |
+| `DailyWorkTodo Setup 0.0.2.exe` | NSIS 安装包，用户级安装，无需管理员权限 |
+| `DailyWorkTodo-0.0.2-win.zip` | 便携包，解压即用 |
 | `win-unpacked/DailyWorkTodo.exe` | 未压缩的可运行目录 |
 
 安装包内 `resources/app/dwt.jar` 是后端 fat jar，`resources/runtime/` 是裁剪后的 JRE；卸载不会删除 `%APPDATA%\DailyWorkTodo` 下的数据。
@@ -488,10 +489,11 @@ notification:
 
 | 项目 | 值 |
 |---|---|
-| 当前版本 | `0.0.1`（对应 [`pom.xml`](pom.xml) 中的 `0.0.1-SNAPSHOT`） |
-| 桌面版产物 | `DailyWorkTodo Setup 0.0.1.exe`、`DailyWorkTodo-0.0.1-win.zip`（`desktop/dist/`） |
+| 当前版本 | `0.0.2`（取自 `desktop/package.json`；后端 jar 保持 [`pom.xml`](pom.xml) 中的 `0.0.1-SNAPSHOT`） |
+| 桌面版产物 | `DailyWorkTodo Setup 0.0.2.exe`、`DailyWorkTodo-0.0.2-win.zip`（`desktop/dist/`） |
 | 默认分支 | `master` |
 | 仓库地址 | <https://github.com/CrzKn/daily_work_todo> |
+| 发布页面 | <https://github.com/CrzKn/daily_work_todo/releases>（安装包与便携包下载） |
 
 版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程；桌面版版本号取自 `desktop/package.json`。
 

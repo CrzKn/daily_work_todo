@@ -5,14 +5,19 @@ import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PersonalTaskQuery;
 import com.daily_work_todo.dto.RestoreTaskRequest;
 import com.daily_work_todo.entity.PersonalTask;
+import com.daily_work_todo.entity.Prioritys;
 import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.service.PersonalTaskService;
+import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
+import com.daily_work_todo.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -42,6 +47,12 @@ public class PersonalTaskController {
 
     @Autowired
     private PtStatusService ptStatusService;
+
+    @Autowired
+    private PrioritysService prioritysService;
+
+    @Autowired
+    private NotificationService notificationService;
 
     /**
      * 新增个人任务
@@ -84,16 +95,27 @@ public class PersonalTaskController {
     public boolean updateById(@RequestBody PersonalTask personalTask) {
         personalTask.setUpdatedTime(new Date());
         String clearArchivedForId = null;
-        String clearSortForId = null;
+        String movedTaskId = null;
         boolean clearDeadline = Boolean.TRUE.equals(personalTask.getClearDeadline());
         // 方案A：仅当本次提交携带了新的截止日期（非空、非清除操作）时才校验必须晚于当前时间；
         // 未改动截止日期时（deadlineTime 为 null 且非清除）保留原值，即使原值已过期也不阻断编辑。
         if (personalTask.getDeadlineTime() != null && !clearDeadline) {
             validateFutureDeadline(personalTask.getDeadlineTime());
         }
-        if (personalTask.getPtId() != null && personalTask.getPtStatusId() != null) {
-            PersonalTask old = personalTaskService.getById(personalTask.getPtId());
-            if (old != null && !personalTask.getPtStatusId().equals(old.getPtStatusId())) {
+        PersonalTask old = personalTask.getPtId() == null ? null : personalTaskService.getById(personalTask.getPtId());
+        // 截止时间是否真正发生变化（含清除），用于清理旧的临近截止/逾期通知
+        boolean deadlineChanged = false;
+        if (old != null) {
+            Date oldDeadline = old.getDeadlineTime();
+            if (clearDeadline) {
+                deadlineChanged = oldDeadline != null;
+            } else if (personalTask.getDeadlineTime() != null) {
+                deadlineChanged = oldDeadline == null
+                        || oldDeadline.getTime() != personalTask.getDeadlineTime().getTime();
+            }
+        }
+        if (old != null && personalTask.getPtStatusId() != null) {
+            if (!personalTask.getPtStatusId().equals(old.getPtStatusId())) {
                 boolean newIsHistory = isHistoryStatus(personalTask.getPtStatusId());
                 boolean oldIsHistory = old.getPtStatusId() != null && isHistoryStatus(old.getPtStatusId());
                 if (newIsHistory && !oldIsHistory) {
@@ -104,10 +126,8 @@ public class PersonalTaskController {
                     clearArchivedForId = personalTask.getPtId();
                 }
                 // 历史状态之间流转：不设置 archivedTime，updateById 忽略 null 以保留原值
-                // 跨列移动只改变状态，不继承或生成手动排序位置，按目标列现有规则重新归位
-                if (old.getSortOrder() != null || personalTask.getSortOrder() != null) {
-                    clearSortForId = personalTask.getPtId();
-                }
+                // 跨列移动后按目标列是否已有手动排序选择默认归位或按优先级插入
+                movedTaskId = personalTask.getPtId();
             }
         }
         boolean ok = personalTaskService.updateById(personalTask);
@@ -117,17 +137,18 @@ public class PersonalTaskController {
                     .set(PersonalTask::getArchivedTime, null)
                     .update();
         }
-        if (ok && clearSortForId != null) {
-            personalTaskService.lambdaUpdate()
-                    .eq(PersonalTask::getPtId, clearSortForId)
-                    .set(PersonalTask::getSortOrder, null)
-                    .update();
+        if (ok && movedTaskId != null) {
+            ok = placeMovedTaskByPriority(movedTaskId, personalTask.getPtStatusId());
         }
         if (ok && clearDeadline) {
             personalTaskService.lambdaUpdate()
                     .eq(PersonalTask::getPtId, personalTask.getPtId())
                     .set(PersonalTask::getDeadlineTime, null)
                     .update();
+        }
+        if (ok && deadlineChanged) {
+            // 截止时间变了，旧的临近截止/逾期通知已失效，删除后由下一轮扫描按新时间重算
+            notificationService.clearDeadlineNotifications(personalTask.getPtId());
         }
         return ok;
     }
@@ -153,6 +174,10 @@ public class PersonalTaskController {
         if (ids.isEmpty()) {
             return false;
         }
+        return rewriteColumnSort(statusId, ids);
+    }
+
+    private boolean rewriteColumnSort(String statusId, List<String> ids) {
         Map<String, PersonalTask> taskMap = new HashMap<>();
         for (PersonalTask task : personalTaskService.listByIds(ids)) {
             taskMap.put(task.getPtId(), task);
@@ -174,6 +199,62 @@ public class PersonalTaskController {
             order += SORT_STEP;
         }
         return allOk;
+    }
+
+    /**
+     * 跨列移动后的归位：目标列没有手动排序时清空排序值，按默认规则展示；
+     * 已有手动排序时，将移入任务放到首个更低优先级任务之前，并保留其他任务的相对顺序。
+     */
+    private boolean placeMovedTaskByPriority(String taskId, String statusId) {
+        PersonalTask moved = personalTaskService.getById(taskId);
+        if (moved == null || !statusId.equals(moved.getPtStatusId())) {
+            return false;
+        }
+        List<PersonalTask> targetTasks = new ArrayList<>(personalTaskService.lambdaQuery()
+                .eq(PersonalTask::getPtStatusId, statusId)
+                .ne(PersonalTask::getPtId, taskId)
+                .list());
+        boolean hasManualSort = targetTasks.stream().anyMatch(task -> task.getSortOrder() != null);
+        if (!hasManualSort) {
+            if (moved.getSortOrder() == null) {
+                return true;
+            }
+            return personalTaskService.lambdaUpdate()
+                    .eq(PersonalTask::getPtId, taskId)
+                    .set(PersonalTask::getSortOrder, null)
+                    .update();
+        }
+
+        Map<String, Integer> priorityOrders = new HashMap<>();
+        for (Prioritys priority : prioritysService.list()) {
+            priorityOrders.put(priority.getPriorityId(), priority.getPriorityOrder());
+        }
+        // 与看板 SQL 使用相同的现有任务顺序，避免插入后其他任务的位置发生变化
+        targetTasks.sort(Comparator
+                .comparingInt((PersonalTask task) -> task.getSortOrder() == null ? 1 : 0)
+                .thenComparing(PersonalTask::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparingInt(task -> priorityOrderOf(task, priorityOrders))
+                .thenComparing(PersonalTask::getCreatedTme,
+                        Comparator.nullsLast(Comparator.<Date>reverseOrder()))
+                .thenComparing(PersonalTask::getUpdatedTime,
+                        Comparator.nullsLast(Comparator.<Date>reverseOrder()))
+                .thenComparing(PersonalTask::getPtId));
+
+        int movedPriority = priorityOrderOf(moved, priorityOrders);
+        int insertIndex = 0;
+        while (insertIndex < targetTasks.size()
+                && priorityOrderOf(targetTasks.get(insertIndex), priorityOrders) <= movedPriority) {
+            insertIndex++;
+        }
+        targetTasks.add(insertIndex, moved);
+        return rewriteColumnSort(statusId, targetTasks.stream()
+                .map(PersonalTask::getPtId)
+                .collect(Collectors.toList()));
+    }
+
+    private int priorityOrderOf(PersonalTask task, Map<String, Integer> priorityOrders) {
+        Integer order = priorityOrders.get(task.getPriorityId());
+        return order == null ? Integer.MAX_VALUE : order;
     }
 
     /**
@@ -283,12 +364,9 @@ public class PersonalTaskController {
             }
             // 历史状态之间流转：不设置 archivedTime，保留原值
             boolean ok = personalTaskService.updateById(update);
-            if (ok && task.getSortOrder() != null) {
-                // 跨列移动不保留原手动排序位置，按目标列现有规则重新归位
-                personalTaskService.lambdaUpdate()
-                        .eq(PersonalTask::getPtId, task.getPtId())
-                        .set(PersonalTask::getSortOrder, null)
-                        .update();
+            if (ok) {
+                // 与单条跨列拖拽一致：默认归位或按优先级插入已有手动顺序
+                ok = placeMovedTaskByPriority(task.getPtId(), target.getPtStatusId());
             }
             if (!ok) allOk = false;
         }
@@ -480,7 +558,7 @@ public class PersonalTaskController {
 
     /**
      * 分页查询看板任务：排除已归档，支持关键字、优先级、标签、状态与未分类筛选。
-     * 排序为优先级排序值升序 → 创建时间降序 → 更新时间降序，均由数据库完成。
+     * 排序为手动排序值优先 → 优先级排序值升序 → 创建时间降序 → 更新时间降序，均由数据库完成。
      */
     @GetMapping("/page")
     public PageResult<PersonalTask> page(PersonalTaskQuery query) {
