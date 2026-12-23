@@ -10,6 +10,7 @@ import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
+import com.daily_work_todo.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,6 +50,9 @@ public class PersonalTaskController {
 
     @Autowired
     private PrioritysService prioritysService;
+
+    @Autowired
+    private NotificationService notificationService;
 
     /**
      * 新增个人任务
@@ -98,9 +102,20 @@ public class PersonalTaskController {
         if (personalTask.getDeadlineTime() != null && !clearDeadline) {
             validateFutureDeadline(personalTask.getDeadlineTime());
         }
-        if (personalTask.getPtId() != null && personalTask.getPtStatusId() != null) {
-            PersonalTask old = personalTaskService.getById(personalTask.getPtId());
-            if (old != null && !personalTask.getPtStatusId().equals(old.getPtStatusId())) {
+        PersonalTask old = personalTask.getPtId() == null ? null : personalTaskService.getById(personalTask.getPtId());
+        // 截止时间是否真正发生变化（含清除），用于清理旧的临近截止/逾期通知
+        boolean deadlineChanged = false;
+        if (old != null) {
+            Date oldDeadline = old.getDeadlineTime();
+            if (clearDeadline) {
+                deadlineChanged = oldDeadline != null;
+            } else if (personalTask.getDeadlineTime() != null) {
+                deadlineChanged = oldDeadline == null
+                        || oldDeadline.getTime() != personalTask.getDeadlineTime().getTime();
+            }
+        }
+        if (old != null && personalTask.getPtStatusId() != null) {
+            if (!personalTask.getPtStatusId().equals(old.getPtStatusId())) {
                 boolean newIsHistory = isHistoryStatus(personalTask.getPtStatusId());
                 boolean oldIsHistory = old.getPtStatusId() != null && isHistoryStatus(old.getPtStatusId());
                 if (newIsHistory && !oldIsHistory) {
@@ -130,6 +145,10 @@ public class PersonalTaskController {
                     .eq(PersonalTask::getPtId, personalTask.getPtId())
                     .set(PersonalTask::getDeadlineTime, null)
                     .update();
+        }
+        if (ok && deadlineChanged) {
+            // 截止时间变了，旧的临近截止/逾期通知已失效，删除后由下一轮扫描按新时间重算
+            notificationService.clearDeadlineNotifications(personalTask.getPtId());
         }
         return ok;
     }

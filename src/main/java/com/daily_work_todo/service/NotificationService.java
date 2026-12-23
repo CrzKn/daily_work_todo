@@ -57,4 +57,11 @@ public interface NotificationService extends IService<Notification> {
      * @return 本次新增通知条数
      */
     int scanDeadlineNotifications();
+
+    /**
+     * 清理某任务的截止类通知（临近截止、已逾期），用于截止时间变更后按新时间重新计算
+     *
+     * @return 实际删除条数
+     */
+    int clearDeadlineNotifications(String ptId);
 }
