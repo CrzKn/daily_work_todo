@@ -281,6 +281,7 @@ onBeforeUnmount(() => {
 }
 
 .notification-item {
+  position: relative;
   padding: 10px 16px;
   border-bottom: 1px solid var(--border-weak);
   cursor: pointer;
@@ -297,6 +298,17 @@ onBeforeUnmount(() => {
 
 .notification-item.unread:hover {
   background: var(--accent-soft-strong);
+}
+
+/* 未读左侧强调竖条 */
+.notification-item.unread::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
 }
 
 .item-head {
@@ -328,8 +340,13 @@ onBeforeUnmount(() => {
 
 .item-title {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: var(--text-regular);
+}
+
+.notification-item.unread .item-title {
+  font-weight: 700;
+  color: var(--accent-text);
 }
 
 .item-time {
