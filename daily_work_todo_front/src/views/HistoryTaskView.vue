@@ -338,10 +338,15 @@ function formatDateTime(value) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+// 逾期判定：已归档任务以归档时间（空时用更新时间兜底）与截止时间比较，
+// 按时完成的任务不会因为时间流逝继续显示「已逾期」
 function isOverdue(task) {
   if (!task?.deadlineTime) return false
-  const time = new Date(task.deadlineTime).getTime()
-  return !isNaN(time) && time < Date.now()
+  const deadline = new Date(task.deadlineTime).getTime()
+  if (isNaN(deadline)) return false
+  const finishValue = archivedDisplay(task)
+  const finish = finishValue ? new Date(finishValue).getTime() : Date.now()
+  return !isNaN(finish) && deadline < finish
 }
 
 function truncate(text, max = 60) {

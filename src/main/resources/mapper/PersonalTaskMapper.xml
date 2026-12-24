@@ -42,15 +42,13 @@
                 <when test="q.deadlineFilter == 'today'">
                     AND t.deadline_time IS NOT NULL AND CAST(t.deadline_time AS DATE) = CURRENT_DATE
                 </when>
-                <when test="q.deadlineFilter == 'overdue'">
-                    AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; CURRENT_TIMESTAMP
-                </when>
                 <when test="q.deadlineFilter == 'next7days'">
                     AND t.deadline_time IS NOT NULL AND t.deadline_time &gt;= #{q.now}
                     AND t.deadline_time &lt; #{q.next7Days}
                 </when>
             </choose>
         </if>
+        <!-- overdue 逾期筛选按范围单独处理：已完成/已归档任务与完成时间比较，不随当前时间推移变成逾期 -->
     </sql>
 
     <!-- 看板范围：排除已归档，支持按状态与未分类筛选 -->
@@ -66,6 +64,9 @@
                 ))
             </if>
             <include refid="Task_Filters"/>
+            <if test="q.deadlineFilter == 'overdue'">
+                AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; COALESCE(t.archived_time, CURRENT_TIMESTAMP)
+            </if>
         </where>
     </sql>
 
@@ -74,6 +75,10 @@
         <where>
             AND t.pt_status_id = 'status_archived'
             <include refid="Task_Filters"/>
+            <if test="q.deadlineFilter == 'overdue'">
+                AND t.deadline_time IS NOT NULL
+                AND t.deadline_time &lt; COALESCE(t.archived_time, t.updated_time, CURRENT_TIMESTAMP)
+            </if>
             <if test="q.archivedStart != null">
                 AND COALESCE(t.archived_time, t.updated_time) &gt;= #{q.archivedStart}
             </if>
