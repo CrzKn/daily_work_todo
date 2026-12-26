@@ -247,10 +247,14 @@ function isDeadlineInFuture(value) {
   return new Date(iso).getTime() > Date.now()
 }
 
+// 逾期判定：未完成任务与当前时间比较；已完成（进入历史状态）任务与完成时间（归档时间）比较，
+// 完成时未超过截止时间即视为按时完成，不再因时间流逝被打上逾期标记
 function isOverdue(task) {
   if (!task?.deadlineTime) return false
-  const time = new Date(task.deadlineTime).getTime()
-  return !isNaN(time) && time < Date.now()
+  const deadline = new Date(task.deadlineTime).getTime()
+  if (isNaN(deadline)) return false
+  const finish = task.archivedTime ? new Date(task.archivedTime).getTime() : Date.now()
+  return !isNaN(finish) && deadline < finish
 }
 
 function truncate(text, maxLen = 60) {
