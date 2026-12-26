@@ -57,7 +57,7 @@ if (-not $SkipBackend) {
     } finally {
         Pop-Location
     }
-    CheckFile "$ProjectRoot\target\back-0.0.1-SNAPSHOT.jar" "后端 fat jar"
+    CheckFile "$ProjectRoot\target\back.jar" "后端 fat jar"
 } else {
     Step "第 2 步：后端 package（已跳过）"
 }

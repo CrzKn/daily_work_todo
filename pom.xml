@@ -10,7 +10,7 @@
     </parent>
     <groupId>org.example</groupId>
     <artifactId>back</artifactId>
-    <version>0.0.1-SNAPSHOT</version>
+    <version>0.1.0</version>
     <name>back</name>
     <description>back</description>
     <url/>
@@ -65,6 +65,8 @@
     </dependencies>
 
     <build>
+        <!-- 固定产物名，避免版本号变更导致 jar 名变化（desktop/main.js、electron-builder.yml、build/package.ps1 依赖该路径） -->
+        <finalName>back</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

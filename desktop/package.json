@@ -1,7 +1,7 @@
 {
   "name": "daily-work-todo",
   "productName": "DailyWorkTodo",
-  "version": "0.0.2",
+  "version": "0.1.0",
   "description": "Daily Work Todo 桌面版",
   "main": "main.js",
   "author": "CrzKn",

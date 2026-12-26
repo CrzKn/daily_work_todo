@@ -6,7 +6,7 @@
 
 Spring Boot 4 + Vue 3 + H2 文件数据库，看板式任务管理，支持周期任务、归档、统计与站内通知；Electron 外壳 + 内嵌 JRE，双击 exe 即可使用，无需安装 JDK、Node 或数据库；开发时也可切换 MySQL 8。
 
-[![Version](https://img.shields.io/badge/version-0.0.2-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
+[![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)](https://github.com/CrzKn/daily_work_todo)
 [![Release](https://img.shields.io/github/v/release/CrzKn/daily_work_todo?style=flat-square&label=release)](https://github.com/CrzKn/daily_work_todo/releases)
 [![Java](https://img.shields.io/badge/Java-17-orange?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.2-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -222,8 +222,8 @@ Daily_Work_Todo/
 
 不需要安装 JDK、Node 或任何数据库，双击安装包即可。安装包与便携包可直接从 [Releases](https://github.com/CrzKn/daily_work_todo/releases) 页面下载：
 
-1. 运行 `desktop/dist/DailyWorkTodo Setup 0.0.2.exe`，按向导完成用户级安装（无需管理员权限），桌面和开始菜单会生成 `DailyWorkTodo` 快捷方式。
-2. 或解压便携包 `desktop/dist/DailyWorkTodo-0.0.2-win.zip`，直接运行其中的 `DailyWorkTodo.exe`。
+1. 运行 `desktop/dist/DailyWorkTodo Setup 0.1.0.exe`，按向导完成用户级安装（无需管理员权限），桌面和开始菜单会生成 `DailyWorkTodo` 快捷方式。
+2. 或解压便携包 `desktop/dist/DailyWorkTodo-0.1.0-win.zip`，直接运行其中的 `DailyWorkTodo.exe`。
 
 启动后由 Electron 自动探测空闲端口（依次尝试 `38080`、`38081`、`18080`，最后由系统分配）、拉起内嵌 JRE 里的后端 jar，接口就绪后打开主窗口。
 
@@ -307,10 +307,10 @@ cd ..
 .\mvnw.cmd clean package -DskipTests
 ```
 
-得到 `target/back-0.0.1-SNAPSHOT.jar`，双击即可启动全栈应用：
+得到 `target/back.jar`，双击即可启动全栈应用：
 
 ```powershell
-java -jar target/back-0.0.1-SNAPSHOT.jar
+java -jar target/back.jar
 ```
 
 启动后直接访问 **`http://127.0.0.1:38080/`** 即可，Spring Boot 自动识别内嵌的 `static/index.html` 作为欢迎页，所有 REST 接口路径为 `/api/xxx`。整个应用只需要一个 JVM 进程、一个端口，不需要额外的前端开发服务器、代理层或 Nginx。
@@ -357,8 +357,8 @@ cd ..
 
 | 产物 | 说明 |
 |---|---|
-| `DailyWorkTodo Setup 0.0.2.exe` | NSIS 安装包，用户级安装，无需管理员权限 |
-| `DailyWorkTodo-0.0.2-win.zip` | 便携包，解压即用 |
+| `DailyWorkTodo Setup 0.1.0.exe` | NSIS 安装包，用户级安装，无需管理员权限 |
+| `DailyWorkTodo-0.1.0-win.zip` | 便携包，解压即用 |
 | `win-unpacked/DailyWorkTodo.exe` | 未压缩的可运行目录 |
 
 安装包内 `resources/app/dwt.jar` 是后端 fat jar，`resources/runtime/` 是裁剪后的 JRE；卸载不会删除 `%APPDATA%\DailyWorkTodo` 下的数据。
@@ -489,13 +489,13 @@ notification:
 
 | 项目 | 值 |
 |---|---|
-| 当前版本 | `0.0.2`（取自 `desktop/package.json`；后端 jar 保持 [`pom.xml`](pom.xml) 中的 `0.0.1-SNAPSHOT`） |
-| 桌面版产物 | `DailyWorkTodo Setup 0.0.2.exe`、`DailyWorkTodo-0.0.2-win.zip`（`desktop/dist/`） |
+| 当前版本 | `0.1.0`（`pom.xml`、`desktop/package.json`、前端 `package.json` 已统一为 `0.1.0`；后端产物名由 `pom.xml` 的 `finalName` 固定为 `back.jar`，不随版本变化） |
+| 桌面版产物 | `DailyWorkTodo Setup 0.1.0.exe`、`DailyWorkTodo-0.1.0-win.zip`（`desktop/dist/`） |
 | 默认分支 | `master` |
 | 仓库地址 | <https://github.com/CrzKn/daily_work_todo> |
 | 发布页面 | <https://github.com/CrzKn/daily_work_todo/releases>（安装包与便携包下载） |
 
-版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程；桌面版版本号取自 `desktop/package.json`。
+版本号以 `pom.xml` 为准，前端 `package.json` 中的 `version` 不参与发布流程；桌面版版本号取自 `desktop/package.json`。三者需保持一致。后端产物名由 `pom.xml` 的 `<finalName>back</finalName>` 固定为 `target/back.jar`，因此升级版本号时**无需**再改 `desktop/main.js`、`desktop/electron-builder.yml`、`build/package.ps1` 中的 jar 路径。
 
 ---
 

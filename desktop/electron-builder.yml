@@ -31,7 +31,7 @@ nsis:
 #   resources/app/dwt.jar
 #   resources/runtime/bin/java.exe
 extraResources:
-  - from: ../target/back-0.0.1-SNAPSHOT.jar
+  - from: ../target/back.jar
     to: app/dwt.jar
   - from: runtime
     to: runtime

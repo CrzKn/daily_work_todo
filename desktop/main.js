@@ -26,7 +26,7 @@ function getBackendJarPath() {
   if (IS_PACKAGED) {
     return path.join(process.resourcesPath, 'app', 'dwt.jar')
   }
-  return path.join(__dirname, '..', 'target', 'back-0.0.1-SNAPSHOT.jar')
+  return path.join(__dirname, '..', 'target', 'back.jar')
 }
 
 function getJavaExePath() {
