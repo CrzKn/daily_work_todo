@@ -150,7 +150,7 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     }
 
     /**
-     * 计入历史回看的状态集合，用于排除已完成任务
+     * 视为已完成的状态集合，用于排除已完成任务
      */
     private Set<String> historyStatusIds() {
         return ptStatusService.lambdaQuery()

@@ -35,8 +35,6 @@ import java.util.stream.Collectors;
 @RequestMapping("/personalTask")
 public class PersonalTaskController {
 
-    /** 已完成状态id */
-    private static final String STATUS_DONE_ID = "status_done";
     /** 已归档状态id */
     private static final String STATUS_ARCHIVED_ID = "status_archived";
     /** 列内手动排序的步长，留出插入空间 */
@@ -63,8 +61,9 @@ public class PersonalTaskController {
         validateFutureDeadline(personalTask.getDeadlineTime());
         // 创建时间为当前时间，新建时不设置更新时间；主键由 MyBatis-Plus ASSIGN_UUID 自动生成
         personalTask.setCreatedTme(new Date());
-        // 默认状态为排序字段最小的任务状态
+        // 默认状态为排序字段最小的未删除状态
         PtStatus firstStatus = ptStatusService.lambdaQuery()
+                .eq(PtStatus::getDeleteStatus, 0)
                 .orderByAsc(PtStatus::getPtStatusOrder)
                 .last("LIMIT 1")
                 .one();
@@ -524,13 +523,16 @@ public class PersonalTaskController {
 
     /**
      * 往日已完成的任务自动转为「已归档」：
-     * 完成时间（进入已完成状态时写入的归档时间，缺失时用更新时间兜底）早于今天的任务，第二天自动归档。
+     * 所有「视为已完成」（is_history=1）且非「已归档」的未删除状态下，
+     * 完成时间（进入该状态时写入的归档时间，缺失时用更新时间兜底）早于今天的任务，第二天自动归档。
      * 归档时间保持完成时间不变，保证历史回看的排序稳定。
      */
     private void autoArchiveCompletedTasks() {
         LocalDate today = LocalDate.now();
         List<PersonalTask> doneTasks = personalTaskService.lambdaQuery()
-                .eq(PersonalTask::getPtStatusId, STATUS_DONE_ID)
+                .inSql(PersonalTask::getPtStatusId,
+                        "SELECT pt_status_id FROM pt_status WHERE delete_status = 0 AND is_history = 1 AND pt_status_id <> '"
+                                + STATUS_ARCHIVED_ID + "'")
                 .list();
         for (PersonalTask task : doneTasks) {
             Date ref = task.getArchivedTime() != null ? task.getArchivedTime() : task.getUpdatedTime();

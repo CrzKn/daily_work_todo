@@ -6,17 +6,20 @@
  *     title="任务标题不能为空"
  *     message="请先填写任务标题再保存。"
  *     confirm-text="我知道了" />
+ * 需要用户做选择时传 cancelable，取消、点遮罩或按 Esc 都会触发 cancel 事件。
  */
 const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, default: '提示' },
   message: { type: String, default: '' },
   confirmText: { type: String, default: '我知道了' },
+  cancelable: { type: Boolean, default: false },
 })
-const emit = defineEmits(['update:open', 'confirm'])
+const emit = defineEmits(['update:open', 'confirm', 'cancel'])
 
 function close() {
   emit('update:open', false)
+  if (props.cancelable) emit('cancel')
 }
 
 function onConfirm() {
@@ -49,6 +52,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
           <div v-if="message" class="warning-text">{{ message }}</div>
         </div>
         <div class="warning-actions">
+          <button v-if="cancelable" type="button" class="confirm-btn ghost" @click="close">取消</button>
           <button type="button" class="confirm-btn primary" @click="onConfirm">{{ confirmText }}</button>
         </div>
       </div>
@@ -113,6 +117,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 .warning-actions {
   flex-shrink: 0;
   align-self: center;
+  display: flex;
+  gap: 8px;
+}
+
+.confirm-btn.ghost {
+  padding: 7px 18px;
+  font-size: 13px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.confirm-btn.ghost:hover {
+  color: var(--text-primary);
+  background: var(--bg-subtle);
 }
 
 .confirm-btn.primary {

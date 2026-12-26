@@ -197,10 +197,11 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
             Date now = new Date();
             task.setCreatedTme(now);
             task.setUpdatedTime(now);
-            // 周期任务生成的实例默认落到"待办"状态；找不到时回退到排序最前的状态
+            // 周期任务生成的实例默认落到"待办"状态；找不到时回退到排序最前的未删除状态
             PtStatus defaultStatus = ptStatusService.getById(DEFAULT_STATUS_ID);
             if (defaultStatus == null) {
                 defaultStatus = ptStatusService.lambdaQuery()
+                        .eq(PtStatus::getDeleteStatus, 0)
                         .orderByAsc(PtStatus::getPtStatusOrder)
                         .last("LIMIT 1")
                         .one();

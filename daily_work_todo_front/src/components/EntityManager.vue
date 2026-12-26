@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import WarningConfirm from './WarningConfirm.vue'
 
 const props = defineProps({
   title: { type: String, required: true },
@@ -11,11 +12,16 @@ const props = defineProps({
   // 开启后走服务端分页（api.page），关闭时沿用 api.list 全量加载
   paginated: { type: Boolean, default: false },
   pageSize: { type: Number, default: 10 },
+  // 删除前检查：返回 { block } 阻止操作并提示，返回 { confirm } 要求二次确认
+  checkDelete: { type: Function, default: null },
+  // 保存前检查：入参为原始行与编辑草稿，返回值含义同 checkDelete
+  checkSave: { type: Function, default: null },
 })
 
 const rows = ref([])
 const form = ref(buildEmptyForm())
 const editingId = ref('')
+const editingRow = ref(null)
 const editDraft = ref(null)
 const loading = ref(false)
 const page = ref(1)
@@ -23,6 +29,7 @@ const total = ref(0)
 const message = ref({ type: '', text: '' })
 const modalOpen = ref(false)
 const modalText = ref('')
+const confirmState = ref({ open: false, title: '', message: '', resolve: null })
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / props.pageSize)))
 
@@ -34,6 +41,36 @@ function openModal(text) {
 function closeModal() {
   modalOpen.value = false
   modalText.value = ''
+}
+
+function askConfirm(title, text) {
+  return new Promise((resolve) => {
+    confirmState.value = { open: true, title, message: text, resolve }
+  })
+}
+
+function settleConfirm(ok) {
+  const resolve = confirmState.value.resolve
+  confirmState.value = { open: false, title: '', message: '', resolve: null }
+  if (resolve) resolve(ok)
+}
+
+// 执行调用方传入的前置检查：block 直接提示并中止，confirm 弹确认框由用户决定
+async function evaluateCheck(checker, args) {
+  let result
+  try {
+    result = await checker(...args)
+  } catch (e) {
+    showMessage('error', e.message)
+    return false
+  }
+  if (!result) return true
+  if (result.block) {
+    openModal(result.block)
+    return false
+  }
+  if (result.confirm) return askConfirm('请确认操作', result.confirm)
+  return true
 }
 
 function buildEmptyForm() {
@@ -146,6 +183,7 @@ async function handleCreate() {
 
 function startEdit(row) {
   editingId.value = row[props.idKey]
+  editingRow.value = row
   const draft = buildEmptyForm()
   props.fields.forEach((field) => {
     draft[field.key] = row[field.key] ?? draft[field.key]
@@ -156,12 +194,17 @@ function startEdit(row) {
 
 function cancelEdit() {
   editingId.value = ''
+  editingRow.value = null
   editDraft.value = null
   showMessage('', '')
 }
 
 async function saveEdit() {
   if (!editDraft.value || !validate(editDraft.value)) return
+  if (props.checkSave && editingRow.value) {
+    const allowed = await evaluateCheck(props.checkSave, [editingRow.value, editDraft.value])
+    if (!allowed) return
+  }
   try {
     const ok = await props.api.update({ [props.idKey]: editingId.value, ...editDraft.value })
     if (!ok) {
@@ -177,7 +220,12 @@ async function saveEdit() {
 }
 
 async function handleDelete(row) {
-  if (!window.confirm('确定删除这条记录吗？')) return
+  if (props.checkDelete) {
+    const allowed = await evaluateCheck(props.checkDelete, [row])
+    if (!allowed) return
+  } else if (!window.confirm('确定删除这条记录吗？')) {
+    return
+  }
   try {
     const ok = await props.api.remove(row[props.idKey])
     if (!ok) {
@@ -323,6 +371,16 @@ onMounted(loadList)
         </div>
       </div>
     </Teleport>
+
+    <WarningConfirm
+      :open="confirmState.open"
+      :title="confirmState.title"
+      :message="confirmState.message"
+      confirm-text="继续"
+      cancelable
+      @confirm="settleConfirm(true)"
+      @cancel="settleConfirm(false)"
+    />
   </div>
 </template>
 

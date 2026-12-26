@@ -32,7 +32,7 @@ public class PtStatus implements Serializable {
      */
     private Integer ptStatusOrder;
 /**
-     * 是否计入历史回看（1=计入，0=不计入）
+     * 是否视为已完成（1=进入该状态即视为完成，记录完成时间并计入完成率；0=不视为完成）
      */
     private Integer isHistory;
 /**

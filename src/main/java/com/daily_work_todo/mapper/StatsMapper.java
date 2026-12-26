@@ -25,7 +25,7 @@ public interface StatsMapper {
     long countCompletedTasks(@Param("start") LocalDate start, @Param("endExclusive") LocalDate endExclusive);
 
     /**
-     * 统计逾期任务数：截止时间早于当前时间且所在状态不计入历史回看
+     * 统计逾期任务数：截止时间早于当前时间且所在状态不视为已完成
      */
     long countOverdueTasks();
 
