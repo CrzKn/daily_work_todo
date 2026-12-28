@@ -301,6 +301,8 @@ async function loadData() {
  * 按当前筛选条件重新加载所有列的第一页
  */
 async function reloadColumns() {
+  // 重新加载后列内已加载任务集合会变化，清空批量选择，避免批量操作作用于不可见任务
+  clearSelection()
   const keys = statuses.value
     .filter((status) => status.ptStatusId !== ARCHIVED_STATUS_ID)
     .map((status) => status.ptStatusId)
@@ -758,6 +760,8 @@ async function moveTaskToColumn(taskId, column) {
     if (selectedTaskId.value === taskId && selectedTask.value) {
       selectedTask.value = { ...selectedTask.value, ptStatusId: column.id }
     }
+    // 跨列移动只重载来源列与目标列第一页，原选中项可能已不在可见范围，清空选择
+    clearSelection()
     // 只刷新来源列与目标列，保留其他列已加载的分页数据
     await Promise.all([
       sourceKey ? loadColumn(sourceKey, 1, false) : Promise.resolve(),
