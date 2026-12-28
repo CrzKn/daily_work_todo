@@ -71,6 +71,11 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- 与桌面版（desktop/main.js）启动参数保持一致：
+                         JDK 17 在中文 Windows 默认 GBK，不固定会在日志与脚本读取上出现乱码 -->
+                    <jvmArguments>-Dfile.encoding=UTF-8</jvmArguments>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

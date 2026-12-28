@@ -211,6 +211,8 @@ Daily_Work_Todo/
 
 首次启动自动创建 `./data/dwt.mv.db`，初始化六张表、5 个任务状态和 4 个优先级；可用 `DWT_DATA_DIR` 修改数据目录。服务地址为 `http://127.0.0.1:38080`，可用以下接口自检：
 
+> 后端已固定 UTF-8（`pom.xml` 的 `jvmArguments` + `application.yml` 的 `spring.sql.init.encoding`）。若绕过 `mvnw` 直接 `java -jar target\back.jar` 启动，请自行加 `-Dfile.encoding=UTF-8`，否则中文 Windows（GBK）下会把初始化脚本读成乱码写入数据库。
+
 ```powershell
 $env:DWT_DATA_DIR = "D:\DailyWorkTodoData"   # 可选
 Invoke-RestMethod -Uri "http://127.0.0.1:38080/api/ptStatus/list"
