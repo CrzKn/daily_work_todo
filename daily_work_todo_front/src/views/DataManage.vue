@@ -71,7 +71,7 @@ async function handleImport() {
   }
   // overwrite 模式需要二次确认
   if (importMode.value === 'overwrite') {
-    const ok = window.confirm('覆盖式导入会先清空所有任务和周期规则（不可恢复），确定继续吗？')
+    const ok = window.confirm('覆盖式导入会先清空所有任务和周期规则（失败会自动回滚，导入前会自动备份），确定继续吗？')
     if (!ok) return
   }
   importing.value = true
@@ -144,7 +144,7 @@ async function handleImport() {
           <input type="radio" v-model="importMode" value="overwrite" />
           <div class="mode-text">
             <div class="mode-name">覆盖导入</div>
-            <div class="mode-desc">先清空所有任务和周期规则（不可恢复），再导入文件内容</div>
+            <div class="mode-desc">先清空所有任务和周期规则，再导入文件内容；失败会整体回滚，导入前自动备份</div>
           </div>
         </label>
       </div>
@@ -214,6 +214,12 @@ async function handleImport() {
               <span v-if="importResult.periodicTasksFail" class="result-num fail">失败 {{ importResult.periodicTasksFail }}</span>
             </div>
           </div>
+        </div>
+        <div v-if="importResult.warnings && importResult.warnings.length" class="result-errors result-warnings">
+          <div class="result-errors-title">提示：</div>
+          <ul class="error-list warning-list">
+            <li v-for="(w, idx) in importResult.warnings" :key="idx">{{ w }}</li>
+          </ul>
         </div>
         <div v-if="importResult.errors && importResult.errors.length" class="result-errors">
           <div class="result-errors-title">问题明细：</div>
@@ -484,5 +490,13 @@ async function handleImport() {
   font-size: 12px;
   color: #b91c1c;
   line-height: 1.6;
+}
+
+.result-warnings {
+  border-top-color: var(--border-weak);
+}
+
+.warning-list {
+  color: var(--text-muted);
 }
 </style>

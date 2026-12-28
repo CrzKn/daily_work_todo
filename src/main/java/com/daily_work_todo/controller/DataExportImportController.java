@@ -39,6 +39,12 @@ public class DataExportImportController {
 
     private static final String EXPORT_VERSION = "1.0";
 
+    /** 字段长度上限，与 db/schema-h2.sql 保持一致，用于导入前的预检 */
+    private static final int MAX_TASK_TITLE = 255;
+    private static final int MAX_PERIODIC_TITLE = 200;
+    private static final int MAX_TASK_TAG_IDS = 255;
+    private static final int MAX_CRON_LENGTH = 100;
+
     /** 数据目录，与 H2 数据文件同源，覆盖导入前自动备份到该目录下的 backup 子目录 */
     @Value("${DWT_DATA_DIR:./data}")
     private String dataDir;
@@ -241,7 +247,13 @@ public class DataExportImportController {
                 result.addError("第 " + (i + 1) + " 条任务标题为空，已跳过");
                 continue;
             }
-            tasksToSave.add(buildPersonalTask(te, tagNameToId, priorityNameToId, statusNameToId));
+            PersonalTask built = buildPersonalTask(te, tagNameToId, priorityNameToId,
+                    statusNameToId, i, overwrite, result);
+            if (built == null) {
+                result.setTasksFail(result.getTasksFail() + 1);
+                continue;
+            }
+            tasksToSave.add(built);
             fileTaskKeys.add(key);
         }
 
@@ -266,7 +278,13 @@ public class DataExportImportController {
                 result.addError("第 " + (i + 1) + " 条周期规则标题为空，已跳过");
                 continue;
             }
-            periodicsToSave.add(buildPeriodicTask(pe, tagNameToId, priorityNameToId));
+            PeriodicTask built = buildPeriodicTask(pe, tagNameToId, priorityNameToId,
+                    i, overwrite, result);
+            if (built == null) {
+                result.setPeriodicTasksFail(result.getPeriodicTasksFail() + 1);
+                continue;
+            }
+            periodicsToSave.add(built);
             filePeriodicKeys.add(key);
         }
 
@@ -387,6 +405,13 @@ public class DataExportImportController {
             if (nameToId.containsKey(name)) continue;
             Tags existing = tagsService.lambdaQuery().eq(Tags::getTagName, name).one();
             if (existing != null) {
+                if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+                    tagsService.lambdaUpdate()
+                            .eq(Tags::getTagId, existing.getTagId())
+                            .set(Tags::getDeleteStatus, 0)
+                            .update();
+                    result.addWarning("标签「" + name + "」此前已删除，导入时已恢复");
+                }
                 nameToId.put(name, existing.getTagId());
                 result.setTagsReused(result.getTagsReused() + 1);
             } else {
@@ -417,6 +442,13 @@ public class DataExportImportController {
             if (nameToId.containsKey(name)) continue;
             Prioritys existing = prioritysService.lambdaQuery().eq(Prioritys::getPriorityName, name).one();
             if (existing != null) {
+                if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+                    prioritysService.lambdaUpdate()
+                            .eq(Prioritys::getPriorityId, existing.getPriorityId())
+                            .set(Prioritys::getDeleteStatus, 0)
+                            .update();
+                    result.addWarning("优先级「" + name + "」此前已删除，导入时已恢复");
+                }
                 nameToId.put(name, existing.getPriorityId());
                 result.setPrioritiesReused(result.getPrioritiesReused() + 1);
             } else {
@@ -448,6 +480,13 @@ public class DataExportImportController {
             if (nameToId.containsKey(name)) continue;
             PtStatus existing = ptStatusService.lambdaQuery().eq(PtStatus::getPtStatusName, name).one();
             if (existing != null) {
+                if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+                    ptStatusService.lambdaUpdate()
+                            .eq(PtStatus::getPtStatusId, existing.getPtStatusId())
+                            .set(PtStatus::getDeleteStatus, 0)
+                            .update();
+                    result.addWarning("状态「" + name + "」此前已删除，导入时已恢复");
+                }
                 nameToId.put(name, existing.getPtStatusId());
                 result.setStatusesReused(result.getStatusesReused() + 1);
             } else {
@@ -467,27 +506,66 @@ public class DataExportImportController {
         return nameToId;
     }
 
+    /**
+     * 构建单条待导入任务（预构建阶段，不写库）。
+     * 标题/标签拼接超长时：覆盖模式抛异常触发整体回滚，追加模式记入 errors 后返回 null 跳过该条。
+     * 引用的字典名称映射不到时：覆盖模式抛异常，追加模式保留任务但记入 errors，避免静默丢属性。
+     */
     private PersonalTask buildPersonalTask(TaskExport te,
                                            Map<String, String> tagMap,
                                            Map<String, String> priorityMap,
-                                           Map<String, String> statusMap) {
+                                           Map<String, String> statusMap,
+                                           int index,
+                                           boolean overwrite,
+                                           ImportResult result) {
+        String label = "第 " + (index + 1) + " 条任务";
+        if (te.getTitle().length() > MAX_TASK_TITLE) {
+            if (!rejectPrecheck(label + "标题长度 " + te.getTitle().length()
+                    + " 超过上限 " + MAX_TASK_TITLE, overwrite, result)) {
+                return null;
+            }
+        }
+
         PersonalTask task = new PersonalTask();
         task.setTitle(te.getTitle());
         task.setContent(te.getContent());
 
+        List<String> missing = new ArrayList<>();
         if (te.getTagNames() != null && !te.getTagNames().isEmpty()) {
             List<String> ids = new ArrayList<>();
             for (String tagName : te.getTagNames()) {
-                String id = tagMap.get(tagName);
-                if (id != null) ids.add(id);
+                String name = tagName == null ? "" : tagName.trim();
+                if (name.isEmpty()) continue;
+                String id = resolveTagId(name, tagMap, result);
+                if (id == null) missing.add("标签「" + name + "」");
+                else ids.add(id);
             }
-            task.setTagId(String.join(",", ids));
+            String joined = String.join(",", ids);
+            if (joined.length() > MAX_TASK_TAG_IDS) {
+                if (!rejectPrecheck(label + "标签 ID 拼接长度 " + joined.length()
+                        + " 超过上限 " + MAX_TASK_TAG_IDS, overwrite, result)) {
+                    return null;
+                }
+            }
+            task.setTagId(joined);
         }
-        if (te.getPriorityName() != null && !te.getPriorityName().isEmpty()) {
-            task.setPriorityId(priorityMap.get(te.getPriorityName()));
+        if (te.getPriorityName() != null && !te.getPriorityName().trim().isEmpty()) {
+            String name = te.getPriorityName().trim();
+            String id = resolvePriorityId(name, priorityMap, result);
+            if (id == null) {
+                missing.add("优先级「" + name + "」");
+            } else {
+                task.setPriorityId(id);
+            }
         }
-        if (te.getStatusName() != null && !te.getStatusName().isEmpty()) {
-            task.setPtStatusId(statusMap.get(te.getStatusName()));
+        if (te.getStatusName() != null && !te.getStatusName().trim().isEmpty()) {
+            String name = te.getStatusName().trim();
+            String id = resolveStatusId(name, statusMap, result);
+            if (id == null) {
+                missing.add("状态「" + name + "」");
+            } else {
+                task.setPtStatusId(id);
+            }
         }
 
         // 时间字段原样保留——导入的是历史数据，deadline 过期状态也不做改动
@@ -497,21 +575,56 @@ public class DataExportImportController {
         task.setArchivedTime(te.getArchivedTime());
         task.setSortOrder(te.getSortOrder());
 
+        reportMissingDict(label, missing, overwrite, result);
         return task;
     }
 
+    /**
+     * 构建单条待导入周期规则（预构建阶段，不写库）。
+     * 校验规则同 buildPersonalTask：覆盖模式抛异常回滚，追加模式记 errors 后跳过或忽略该属性。
+     */
     private PeriodicTask buildPeriodicTask(PeriodicTaskExport pe,
                                            Map<String, String> tagMap,
-                                           Map<String, String> priorityMap) {
+                                           Map<String, String> priorityMap,
+                                           int index,
+                                           boolean overwrite,
+                                           ImportResult result) {
+        String label = "第 " + (index + 1) + " 条周期规则";
+        if (pe.getTitle().length() > MAX_PERIODIC_TITLE) {
+            if (!rejectPrecheck(label + "标题长度 " + pe.getTitle().length()
+                    + " 超过上限 " + MAX_PERIODIC_TITLE, overwrite, result)) {
+                return null;
+            }
+        }
+        if (pe.getCronExpression() != null && pe.getCronExpression().length() > MAX_CRON_LENGTH) {
+            if (!rejectPrecheck(label + "cron 表达式长度 " + pe.getCronExpression().length()
+                    + " 超过上限 " + MAX_CRON_LENGTH, overwrite, result)) {
+                return null;
+            }
+        }
+
         PeriodicTask pt = new PeriodicTask();
         pt.setTitle(pe.getTitle());
         pt.setContent(pe.getContent());
 
-        if (pe.getTagName() != null && !pe.getTagName().isEmpty()) {
-            pt.setTagId(tagMap.get(pe.getTagName()));
+        List<String> missing = new ArrayList<>();
+        if (pe.getTagName() != null && !pe.getTagName().trim().isEmpty()) {
+            String name = pe.getTagName().trim();
+            String id = resolveTagId(name, tagMap, result);
+            if (id == null) {
+                missing.add("标签「" + name + "」");
+            } else {
+                pt.setTagId(id);
+            }
         }
-        if (pe.getPriorityName() != null && !pe.getPriorityName().isEmpty()) {
-            pt.setPriorityId(priorityMap.get(pe.getPriorityName()));
+        if (pe.getPriorityName() != null && !pe.getPriorityName().trim().isEmpty()) {
+            String name = pe.getPriorityName().trim();
+            String id = resolvePriorityId(name, priorityMap, result);
+            if (id == null) {
+                missing.add("优先级「" + name + "」");
+            } else {
+                pt.setPriorityId(id);
+            }
         }
 
         pt.setCycleType(pe.getCycleType());
@@ -529,7 +642,84 @@ public class DataExportImportController {
         pt.setCreatedTime(new Date());
         pt.setUpdatedTime(new Date());
 
+        reportMissingDict(label, missing, overwrite, result);
         return pt;
+    }
+
+    /**
+     * 按名称解析标签 ID：先用导入文件字典构建的映射，映射不到时回查数据库；
+     * 命中已软删除记录会恢复为未删除（记入 warnings），数据库也不存在才返回 null。
+     * 解析结果写回映射，避免同名重复查询。
+     */
+    private String resolveTagId(String name, Map<String, String> tagMap, ImportResult result) {
+        String cached = tagMap.get(name);
+        if (cached != null) return cached;
+        Tags existing = tagsService.lambdaQuery().eq(Tags::getTagName, name).one();
+        if (existing == null) return null;
+        if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+            tagsService.lambdaUpdate()
+                    .eq(Tags::getTagId, existing.getTagId())
+                    .set(Tags::getDeleteStatus, 0)
+                    .update();
+            result.addWarning("标签「" + name + "」此前已删除，导入时已恢复");
+        }
+        tagMap.put(name, existing.getTagId());
+        return existing.getTagId();
+    }
+
+    /** 按名称解析优先级 ID，规则同 resolveTagId */
+    private String resolvePriorityId(String name, Map<String, String> priorityMap, ImportResult result) {
+        String cached = priorityMap.get(name);
+        if (cached != null) return cached;
+        Prioritys existing = prioritysService.lambdaQuery().eq(Prioritys::getPriorityName, name).one();
+        if (existing == null) return null;
+        if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+            prioritysService.lambdaUpdate()
+                    .eq(Prioritys::getPriorityId, existing.getPriorityId())
+                    .set(Prioritys::getDeleteStatus, 0)
+                    .update();
+            result.addWarning("优先级「" + name + "」此前已删除，导入时已恢复");
+        }
+        priorityMap.put(name, existing.getPriorityId());
+        return existing.getPriorityId();
+    }
+
+    /** 按名称解析状态 ID，规则同 resolveTagId */
+    private String resolveStatusId(String name, Map<String, String> statusMap, ImportResult result) {
+        String cached = statusMap.get(name);
+        if (cached != null) return cached;
+        PtStatus existing = ptStatusService.lambdaQuery().eq(PtStatus::getPtStatusName, name).one();
+        if (existing == null) return null;
+        if (existing.getDeleteStatus() != null && existing.getDeleteStatus() == 1) {
+            ptStatusService.lambdaUpdate()
+                    .eq(PtStatus::getPtStatusId, existing.getPtStatusId())
+                    .set(PtStatus::getDeleteStatus, 0)
+                    .update();
+            result.addWarning("状态「" + name + "」此前已删除，导入时已恢复");
+        }
+        statusMap.put(name, existing.getPtStatusId());
+        return existing.getPtStatusId();
+    }
+
+    /**
+     * 预检失败统一处理：覆盖模式抛异常触发整体回滚（旧数据保持原样），
+     * 追加模式记入 errors 并返回 false，由调用方跳过该条记录。
+     */
+    private static boolean rejectPrecheck(String message, boolean overwrite, ImportResult result) {
+        if (overwrite) throw overwriteFailure(message + "，导入未执行", null, null);
+        result.addError(message + "，已跳过");
+        return false;
+    }
+
+    /** 字典名称映射不到时的上报：覆盖模式回滚，追加模式保留记录但提示被忽略的属性 */
+    private static void reportMissingDict(String label,
+                                          List<String> missing,
+                                          boolean overwrite,
+                                          ImportResult result) {
+        if (missing.isEmpty()) return;
+        String msg = label + "引用的" + String.join("、", missing) + "在字典中不存在";
+        if (overwrite) throw overwriteFailure(msg + "，导入未执行", null, null);
+        result.addError(msg + "，已忽略该属性");
     }
 
     // ==================== DTO ====================
@@ -687,6 +877,7 @@ public class DataExportImportController {
         private int periodicTasksFail;
         private int periodicTasksSkipped;
         private List<String> errors = new ArrayList<>();
+        private List<String> warnings = new ArrayList<>();
 
         public int getTagsCreated() { return tagsCreated; }
         public void setTagsCreated(int v) { this.tagsCreated = v; }
@@ -715,5 +906,8 @@ public class DataExportImportController {
         public List<String> getErrors() { return errors; }
         public void setErrors(List<String> v) { this.errors = v; }
         public void addError(String msg) { this.errors.add(msg); }
+        public List<String> getWarnings() { return warnings; }
+        public void setWarnings(List<String> v) { this.warnings = v; }
+        public void addWarning(String msg) { this.warnings.add(msg); }
     }
 }
