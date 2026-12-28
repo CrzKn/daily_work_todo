@@ -343,6 +343,8 @@ public class PersonalTaskController {
         // 逐任务处理：需要根据旧状态决定归档时间的处理方式
         List<PersonalTask> tasks = personalTaskService.listByIds(ids);
         boolean allOk = true;
+        // 离开历史状态的任务需显式清空归档时间：updateById 忽略 null 字段，收集后统一批量置空
+        List<String> clearArchivedIds = new ArrayList<>();
         for (PersonalTask task : tasks) {
             if (task.getPtStatusId() != null && task.getPtStatusId().equals(target.getPtStatusId())) {
                 // 状态未变，跳过
@@ -358,16 +360,26 @@ public class PersonalTaskController {
                 // 首次进入历史状态：写入归档时间
                 update.setArchivedTime(new Date());
             } else if (!newIsHistory && oldIsHistory) {
-                // 离开历史状态：置空归档时间
-                update.setArchivedTime(null);
+                // 离开历史状态：updateById 不会写入 null，循环结束后统一显式清空
+                clearArchivedIds.add(task.getPtId());
             }
             // 历史状态之间流转：不设置 archivedTime，保留原值
             boolean ok = personalTaskService.updateById(update);
             if (ok) {
                 // 与单条跨列拖拽一致：默认归位或按优先级插入已有手动顺序
                 ok = placeMovedTaskByPriority(task.getPtId(), target.getPtStatusId());
+            } else {
+                // 更新失败则不清理，避免仅清空归档时间造成状态与完成时间不一致
+                clearArchivedIds.remove(task.getPtId());
             }
             if (!ok) allOk = false;
+        }
+        if (!clearArchivedIds.isEmpty()) {
+            boolean cleared = personalTaskService.lambdaUpdate()
+                    .in(PersonalTask::getPtId, clearArchivedIds)
+                    .set(PersonalTask::getArchivedTime, null)
+                    .update();
+            if (!cleared) allOk = false;
         }
         return allOk;
     }
