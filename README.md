@@ -219,15 +219,17 @@ Invoke-RestMethod -Uri "http://127.0.0.1:38080/api/prioritys/list"
 
 ### 3. 可选：使用已有 MySQL 8
 
-修改 [`application-dev.yml`](src/main/resources/application-dev.yml)，或在终端设置环境变量：
+`application-dev.yml` 不保存任何口令，用户名与密码必须通过环境变量传入（未设置密码时连接会因认证失败而报错）：
 
 ```powershell
-$env:SPRING_DATASOURCE_URL = "jdbc:mysql://127.0.0.1:3306/daily_work_todo?useUnicode=true&characterEncoding=UTF8&serverTimezone=Asia/Shanghai&useSSL=false"
-$env:SPRING_DATASOURCE_USERNAME = "root"
-$env:SPRING_DATASOURCE_PASSWORD = "你的MySQL密码"
+$env:DB_USERNAME = "root"
+$env:DB_PASSWORD = "你的MySQL密码"
+$env:DB_NAME = "daily_work_todo"            # 可选，默认 daily_work_todo
 $env:SPRING_PROFILES_ACTIVE = "dev"
 .\mvnw.cmd spring-boot:run
 ```
+
+也可用 `SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD` 整体覆盖数据源配置。
 
 `dev` profile 不执行 H2 初始化脚本，需先执行 [`sql/schema.sql`](sql/schema.sql) 建表并初始化字典。
 
