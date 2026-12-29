@@ -15,6 +15,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.text.SimpleDateFormat;
+import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -157,6 +158,21 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
                 .and(w -> w.likeRight(Notification::getBizKey, TYPE_DEADLINE_SOON + ":" + ptId + ":")
                         .or()
                         .likeRight(Notification::getBizKey, TYPE_OVERDUE + ":" + ptId + ":")));
+    }
+
+    /**
+     * 批量清理多个任务的截止类通知：复用单条实现的 biz_key 前缀匹配，逐条删除
+     */
+    @Override
+    public int clearDeadlineNotifications(Collection<String> ptIds) {
+        if (ptIds == null || ptIds.isEmpty()) {
+            return 0;
+        }
+        int deleted = 0;
+        for (String ptId : ptIds) {
+            deleted += clearDeadlineNotifications(ptId);
+        }
+        return deleted;
     }
 
     /**

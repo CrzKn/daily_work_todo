@@ -3,6 +3,7 @@ package com.daily_work_todo.service;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.daily_work_todo.entity.Notification;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -64,4 +65,11 @@ public interface NotificationService extends IService<Notification> {
      * @return 实际删除条数
      */
     int clearDeadlineNotifications(String ptId);
+
+    /**
+     * 批量清理多个任务的截止类通知，用于任务删除、进入完成态后回收失效提醒
+     *
+     * @return 实际删除条数
+     */
+    int clearDeadlineNotifications(Collection<String> ptIds);
 }

@@ -84,8 +84,12 @@ public class PersonalTaskController {
      * 根据主键删除个人任务
      */
     @DeleteMapping("/{id}")
+    @Transactional(rollbackFor = Exception.class)
     public boolean removeById(@PathVariable("id") String id) {
-        return personalTaskService.removeById(id);
+        boolean removed = personalTaskService.removeById(id);
+        // 任务物理删除后其截止类提醒必然失效，删除避免脏未读通知残留
+        notificationService.clearDeadlineNotifications(id);
+        return removed;
     }
 
     /**
@@ -99,6 +103,7 @@ public class PersonalTaskController {
         personalTask.setUpdatedTime(new Date());
         String clearArchivedForId = null;
         String movedTaskId = null;
+        boolean enteredHistory = false;
         boolean clearDeadline = Boolean.TRUE.equals(personalTask.getClearDeadline());
         // 方案A：仅当本次提交携带了新的截止日期（非空、非清除操作）时才校验必须晚于当前时间；
         // 未改动截止日期时（deadlineTime 为 null 且非清除）保留原值，即使原值已过期也不阻断编辑。
@@ -124,6 +129,7 @@ public class PersonalTaskController {
                 if (newIsHistory && !oldIsHistory) {
                     // 首次进入历史状态：写入归档时间
                     personalTask.setArchivedTime(new Date());
+                    enteredHistory = true;
                 } else if (!newIsHistory && oldIsHistory) {
                     // 离开历史状态：需在 update 后显式置空（MyBatis-Plus 默认忽略 null 字段）
                     clearArchivedForId = personalTask.getPtId();
@@ -159,8 +165,9 @@ public class PersonalTaskController {
                 throw new IllegalStateException("更新任务失败：清空截止时间未生效，已回滚");
             }
         }
-        if (deadlineChanged) {
-            // 截止时间变了，旧的临近截止/逾期通知已失效，删除后由下一轮扫描按新时间重算
+        if (deadlineChanged || enteredHistory) {
+            // 截止时间变了或任务已完成，旧的临近截止/逾期通知均已失效：
+            // 前者由下一轮扫描按新时间重算，后者不再产生提醒，删除避免脏未读通知残留
             notificationService.clearDeadlineNotifications(personalTask.getPtId());
         }
         return true;
@@ -367,6 +374,7 @@ public class PersonalTaskController {
      * 批量删除任务（物理删除，不可恢复）。
      */
     @DeleteMapping("/batch")
+    @Transactional(rollbackFor = Exception.class)
     public boolean batchDelete(@RequestBody List<String> ptIds) {
         if (ptIds == null || ptIds.isEmpty()) {
             return false;
@@ -380,7 +388,10 @@ public class PersonalTaskController {
         if (ids.isEmpty()) {
             return false;
         }
-        return personalTaskService.removeByIds(ids);
+        boolean removed = personalTaskService.removeByIds(ids);
+        // 批量删除后同步回收这些任务的截止类提醒
+        notificationService.clearDeadlineNotifications(ids);
+        return removed;
     }
 
     /**
