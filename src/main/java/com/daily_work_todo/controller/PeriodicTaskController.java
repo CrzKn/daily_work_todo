@@ -6,9 +6,12 @@ import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
 import com.daily_work_todo.service.PeriodicTaskService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -156,6 +159,19 @@ public class PeriodicTaskController {
     @PostMapping("/{id}/generate")
     public int generateForRule(@PathVariable("id") String id) {
         return periodicTaskService.generatePending(id);
+    }
+
+    /**
+     * 历史缺口追溯：返回该规则应生成但台账无成功记录的到期日期（yyyy-MM-dd 列表）。
+     * startDate / endDate 可空：默认从台账首条记录到今天；endDate 超过今天按今天。
+     */
+    @GetMapping("/{id}/gaps")
+    public List<LocalDate> gaps(@PathVariable("id") String id,
+                                @RequestParam(value = "startDate", required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+                                @RequestParam(value = "endDate", required = false)
+                                @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return periodicTaskService.findMissingPlanDates(id, startDate, endDate);
     }
 
     /**

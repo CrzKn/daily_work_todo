@@ -1,6 +1,7 @@
 package com.daily_work_todo.controller;
 
 import com.daily_work_todo.entity.*;
+import com.daily_work_todo.mapper.PeriodicTaskGenerationMapper;
 import com.daily_work_todo.service.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -66,6 +67,9 @@ public class DataExportImportController {
 
     @Autowired
     private PeriodicTaskService periodicTaskService;
+
+    @Autowired
+    private PeriodicTaskGenerationMapper periodicTaskGenerationMapper;
 
     // ==================== 导出 ====================
 
@@ -294,6 +298,8 @@ public class DataExportImportController {
             try {
                 personalTaskService.remove(null);
                 periodicTaskService.remove(null);
+                // 任务与规则会被重建（新ID），台账一并清空，避免残留指向旧规则/旧任务的孤儿记录
+                periodicTaskGenerationMapper.delete(null);
 
                 for (PersonalTask task : tasksToSave) {
                     if (!personalTaskService.save(task)) {

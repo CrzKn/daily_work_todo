@@ -1,12 +1,15 @@
 package com.daily_work_todo.service.impl;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.daily_work_todo.common.CronExpressionUtils;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
+import com.daily_work_todo.entity.PeriodicTaskGeneration;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
+import com.daily_work_todo.mapper.PeriodicTaskGenerationMapper;
 import com.daily_work_todo.mapper.PeriodicTaskMapper;
 import com.daily_work_todo.service.NotificationService;
 import com.daily_work_todo.service.PeriodicTaskService;
@@ -15,12 +18,16 @@ import com.daily_work_todo.service.PtStatusService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -38,6 +45,12 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     private static final String DEFAULT_STATUS_ID = "status_todo";
     // 单条规则单次补生成的上限，避免异常数据导致长时间循环
     private static final int MAX_PENDING_PER_RULE = 1000;
+    // 生成台账状态：成功 / 失败 / 处理中
+    private static final String GEN_SUCCESS = "SUCCESS";
+    private static final String GEN_FAIL = "FAIL";
+    private static final String GEN_GENERATING = "GENERATING";
+    // 台账失败原因最大长度（与列定义一致）
+    private static final int GEN_FAIL_REASON_MAX = 255;
 
     @Autowired
     private PersonalTaskService personalTaskService;
@@ -47,6 +60,12 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
 
     @Autowired
     private NotificationService notificationService;
+
+    @Autowired
+    private PeriodicTaskGenerationMapper generationMapper;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Override
     public PageResult<PeriodicTask> pageRules(PeriodicTaskQuery query) {
@@ -107,7 +126,21 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         if (failedDate == null) {
             return generatePending(rule, LocalDate.now()) > 0;
         }
-        return generateTask(rule, failedDate);
+        // 复用抢占 + 事务逻辑：并发/双击重试同一失败期时只生成一次
+        TransactionTemplate tx = transactionTemplate();
+        try {
+            Boolean done = generateOnce(tx, rule, failedDate);
+            if (!Boolean.TRUE.equals(done)) {
+                return false;
+            }
+            notifySuccess(rule, failedDate);
+            return true;
+        } catch (Exception e) {
+            log.error("周期任务重试生成失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), failedDate, e);
+            markFail(rule, failedDate, e.getMessage());
+            notifyFail(rule, failedDate);
+            return false;
+        }
     }
 
     @Override
@@ -121,13 +154,25 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
      */
     private int generatePending(PeriodicTask rule, LocalDate today) {
         int generated = 0;
+        TransactionTemplate tx = transactionTemplate();
         for (LocalDate planDate : pendingPlanDates(rule, today)) {
-            // 先以数据库条件更新抢占该计划日期，保证并发/多实例下同一期只生成一次
-            if (!claimPlanDate(rule, planDate)) {
-                continue;
-            }
-            if (generateTask(rule, planDate)) {
+            try {
+                // 事务内完成「抢占 → 保存任务 → 回写规则」：任一环节异常整体回滚，
+                // 失败期不会留下孤儿任务，下一次补生成或重试可安全重来
+                Boolean done = generateOnce(tx, rule, planDate);
+                if (!Boolean.TRUE.equals(done)) {
+                    // 未抢到（并发/多实例已推进），跳过该期继续
+                    continue;
+                }
                 generated++;
+                notifySuccess(rule, planDate);
+            } catch (Exception e) {
+                log.error("周期任务生成失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), planDate, e);
+                // 事务已回滚，任务与抢占均已撤销，仅落失败标记供提示与重试；
+                // 失败即停止本轮后续期，避免后续成功期推进游标把失败期吞掉
+                markFail(rule, planDate, e.getMessage());
+                notifyFail(rule, planDate);
+                break;
             }
         }
         return generated;
@@ -149,9 +194,15 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
                 from = createdDate;
             }
         }
-        // 已生成过的期数不再重复生成
+        // 上一轮存在未成功的失败期时，从该失败期重新补，避免被游标跳过
         LocalDate lastGenerated = rule.getLastGenerateDate();
-        if (lastGenerated != null) {
+        LocalDate lastFail = rule.getLastFailDate();
+        if (lastFail != null && lastGenerated != null && !lastFail.isAfter(lastGenerated)) {
+            if (lastFail.isAfter(from)) {
+                from = lastFail;
+            }
+        } else if (lastGenerated != null) {
+            // 已生成过的期数不再重复生成
             LocalDate afterLast = nextAfter(rule, lastGenerated);
             if (afterLast != null && afterLast.isAfter(from)) {
                 from = afterLast;
@@ -173,70 +224,184 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
                 .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
                 .eq(PeriodicTask::getDeleteStatus, 0)
                 .eq(PeriodicTask::getEnableStatus, 1)
-                .apply("(last_generate_date IS NULL OR last_generate_date < {0})", planDate)
+                // 未生成到该期，或该期恰好是上一轮失败的期时允许抢占；
+                // 抢占同时消费失败标记，保证并发/双击对同一失败期只生成一次
+                .apply("(last_generate_date IS NULL OR last_generate_date < {0}"
+                        + " OR (last_generate_date = {0} AND last_fail_date = {0}))", planDate)
                 .set(PeriodicTask::getLastGenerateDate, planDate)
+                .set(PeriodicTask::getLastFailDate, null)
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
         if (claimed) {
             rule.setLastGenerateDate(planDate);
+            rule.setLastFailDate(null);
         }
         return claimed;
     }
 
     /**
-     * 生成一条任务实例，并记录生成结果
+     * 在事务内执行「抢占计划日期 → 台账登记 → 保存任务 → 回写规则」。
+     * 返回 TRUE 表示成功生成；返回 null 表示未抢占到或台账已成功（并发/多实例/已生成过）；
+     * 抛异常表示生成失败，事务已整体回滚（抢占、台账与任务一并撤销）。
      */
-    private boolean generateTask(PeriodicTask rule, LocalDate planDate) {
-        try {
-            PersonalTask task = new PersonalTask();
-            task.setPtId(UUID.randomUUID().toString().replace("-", ""));
-            task.setTitle(rule.getTitle());
-            task.setContent(rule.getContent());
-            task.setTagId(rule.getTagId());
-            task.setPriorityId(rule.getPriorityId());
-            Date now = new Date();
-            task.setCreatedTme(now);
-            task.setUpdatedTime(now);
-            // 周期任务生成的实例默认落到"待办"状态；找不到时回退到排序最前的未删除状态
-            PtStatus defaultStatus = ptStatusService.getById(DEFAULT_STATUS_ID);
-            if (defaultStatus == null) {
-                defaultStatus = ptStatusService.lambdaQuery()
-                        .eq(PtStatus::getDeleteStatus, 0)
-                        .orderByAsc(PtStatus::getPtStatusOrder)
-                        .last("LIMIT 1")
-                        .one();
+    private Boolean generateOnce(TransactionTemplate tx, PeriodicTask rule, LocalDate planDate) {
+        return tx.execute(status -> {
+            if (!claimPlanDate(rule, planDate)) {
+                return null;
             }
-            if (defaultStatus != null) {
-                task.setPtStatusId(defaultStatus.getPtStatusId());
+            // 台账兜底：同一「规则 + 计划日期」已成功过则跳过，避免任何路径下的重复生成
+            if (!claimGeneration(rule, planDate)) {
+                return null;
             }
-            personalTaskService.save(task);
+            saveGeneratedTask(rule, planDate);
+            return Boolean.TRUE;
+        });
+    }
 
-            lambdaUpdate()
-                    .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
-                    .set(PeriodicTask::getLastGenerateTaskId, task.getPtId())
-                    .set(PeriodicTask::getLastFailDate, null)
-                    .set(PeriodicTask::getUpdatedTime, new Date())
-                    .update();
-
-            rule.setLastGenerateTaskId(task.getPtId());
-            rule.setLastFailDate(null);
-            notifyQuietly(NotificationService.TYPE_PERIODIC_SUCCESS, "周期任务已生成",
-                    "规则「" + taskTitle(rule) + "」已生成 " + planDate + " 的任务",
-                    NotificationService.TYPE_PERIODIC_SUCCESS + ":" + rule.getPeriodicTaskId() + ":" + planDate);
-            return true;
-        } catch (Exception e) {
-            log.error("周期任务生成失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), planDate, e);
-            lambdaUpdate()
-                    .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
-                    .set(PeriodicTask::getLastFailDate, planDate)
-                    .set(PeriodicTask::getUpdatedTime, new Date())
-                    .update();
-            rule.setLastFailDate(planDate);
-            notifyQuietly(NotificationService.TYPE_PERIODIC_FAIL, "周期任务生成失败",
-                    "规则「" + taskTitle(rule) + "」在 " + planDate + " 生成任务失败，请检查后重试",
-                    NotificationService.TYPE_PERIODIC_FAIL + ":" + rule.getPeriodicTaskId() + ":" + planDate);
+    /**
+     * 台账登记（须在事务内调用）：
+     * 已存在成功记录返回 false；已存在失败记录则转为处理中允许重试；否则新建处理中记录。
+     * (periodic_task_id, plan_date) 唯一键提供数据库级幂等兜底。
+     */
+    private boolean claimGeneration(PeriodicTask rule, LocalDate planDate) {
+        String ruleId = rule.getPeriodicTaskId();
+        Long succeeded = generationMapper.selectCount(Wrappers.<PeriodicTaskGeneration>lambdaQuery()
+                .eq(PeriodicTaskGeneration::getPeriodicTaskId, ruleId)
+                .eq(PeriodicTaskGeneration::getPlanDate, planDate)
+                .eq(PeriodicTaskGeneration::getStatus, GEN_SUCCESS));
+        if (succeeded != null && succeeded > 0) {
             return false;
         }
+        int moved = generationMapper.update(null, Wrappers.<PeriodicTaskGeneration>lambdaUpdate()
+                .eq(PeriodicTaskGeneration::getPeriodicTaskId, ruleId)
+                .eq(PeriodicTaskGeneration::getPlanDate, planDate)
+                .eq(PeriodicTaskGeneration::getStatus, GEN_FAIL)
+                .set(PeriodicTaskGeneration::getStatus, GEN_GENERATING)
+                .set(PeriodicTaskGeneration::getTaskId, null)
+                .set(PeriodicTaskGeneration::getFailReason, null)
+                .set(PeriodicTaskGeneration::getUpdatedTime, new Date()));
+        if (moved > 0) {
+            return true;
+        }
+        PeriodicTaskGeneration row = new PeriodicTaskGeneration();
+        row.setPeriodicTaskId(ruleId);
+        row.setPlanDate(planDate);
+        row.setStatus(GEN_GENERATING);
+        row.setCreatedTime(new Date());
+        row.setUpdatedTime(new Date());
+        generationMapper.insert(row);
+        return true;
+    }
+
+    /**
+     * 保存生成的周期任务、回写规则的最近生成任务 ID，并把台账置为成功（须在事务内调用）
+     */
+    private void saveGeneratedTask(PeriodicTask rule, LocalDate planDate) {
+        PersonalTask task = new PersonalTask();
+        task.setPtId(UUID.randomUUID().toString().replace("-", ""));
+        task.setTitle(rule.getTitle());
+        task.setContent(rule.getContent());
+        task.setTagId(rule.getTagId());
+        task.setPriorityId(rule.getPriorityId());
+        Date now = new Date();
+        task.setCreatedTme(now);
+        task.setUpdatedTime(now);
+        // 周期任务生成的实例默认落到"待办"状态；找不到时回退到排序最前的未删除状态
+        PtStatus defaultStatus = ptStatusService.getById(DEFAULT_STATUS_ID);
+        if (defaultStatus == null) {
+            defaultStatus = ptStatusService.lambdaQuery()
+                    .eq(PtStatus::getDeleteStatus, 0)
+                    .orderByAsc(PtStatus::getPtStatusOrder)
+                    .last("LIMIT 1")
+                    .one();
+        }
+        if (defaultStatus != null) {
+            task.setPtStatusId(defaultStatus.getPtStatusId());
+        }
+        personalTaskService.save(task);
+
+        lambdaUpdate()
+                .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
+                .set(PeriodicTask::getLastGenerateTaskId, task.getPtId())
+                .set(PeriodicTask::getUpdatedTime, new Date())
+                .update();
+
+        generationMapper.update(null, Wrappers.<PeriodicTaskGeneration>lambdaUpdate()
+                .eq(PeriodicTaskGeneration::getPeriodicTaskId, rule.getPeriodicTaskId())
+                .eq(PeriodicTaskGeneration::getPlanDate, planDate)
+                .set(PeriodicTaskGeneration::getStatus, GEN_SUCCESS)
+                .set(PeriodicTaskGeneration::getTaskId, task.getPtId())
+                .set(PeriodicTaskGeneration::getFailReason, null)
+                .set(PeriodicTaskGeneration::getUpdatedTime, new Date()));
+
+        rule.setLastGenerateTaskId(task.getPtId());
+    }
+
+    /**
+     * 记录失败计划日期（在事务回滚之后调用，独立提交，供列表提示与重试）
+     */
+    private void markFail(PeriodicTask rule, LocalDate planDate, String reason) {
+        lambdaUpdate()
+                .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
+                .set(PeriodicTask::getLastFailDate, planDate)
+                .set(PeriodicTask::getUpdatedTime, new Date())
+                .update();
+        rule.setLastFailDate(planDate);
+        saveFailGeneration(rule, planDate, reason);
+    }
+
+    /**
+     * 写入台账失败记录（事务回滚已撤销处理中记录，这里补写失败态供追溯）。
+     * 台账写入失败只记录警告，不影响生成主流程。
+     */
+    private void saveFailGeneration(PeriodicTask rule, LocalDate planDate, String reason) {
+        String failReason = truncate(reason, GEN_FAIL_REASON_MAX);
+        try {
+            int updated = generationMapper.update(null, Wrappers.<PeriodicTaskGeneration>lambdaUpdate()
+                    .eq(PeriodicTaskGeneration::getPeriodicTaskId, rule.getPeriodicTaskId())
+                    .eq(PeriodicTaskGeneration::getPlanDate, planDate)
+                    .ne(PeriodicTaskGeneration::getStatus, GEN_SUCCESS)
+                    .set(PeriodicTaskGeneration::getStatus, GEN_FAIL)
+                    .set(PeriodicTaskGeneration::getTaskId, null)
+                    .set(PeriodicTaskGeneration::getFailReason, failReason)
+                    .set(PeriodicTaskGeneration::getUpdatedTime, new Date()));
+            if (updated > 0) {
+                return;
+            }
+            Long existed = generationMapper.selectCount(Wrappers.<PeriodicTaskGeneration>lambdaQuery()
+                    .eq(PeriodicTaskGeneration::getPeriodicTaskId, rule.getPeriodicTaskId())
+                    .eq(PeriodicTaskGeneration::getPlanDate, planDate));
+            if (existed != null && existed > 0) {
+                // 已存在成功记录，不覆盖
+                return;
+            }
+            PeriodicTaskGeneration row = new PeriodicTaskGeneration();
+            row.setPeriodicTaskId(rule.getPeriodicTaskId());
+            row.setPlanDate(planDate);
+            row.setStatus(GEN_FAIL);
+            row.setFailReason(failReason);
+            row.setCreatedTime(new Date());
+            row.setUpdatedTime(new Date());
+            generationMapper.insert(row);
+        } catch (Exception e) {
+            log.warn("写入周期生成台账失败，规则ID：{}，计划日期：{}", rule.getPeriodicTaskId(), planDate, e);
+        }
+    }
+
+    private void notifySuccess(PeriodicTask rule, LocalDate planDate) {
+        notifyQuietly(NotificationService.TYPE_PERIODIC_SUCCESS, "周期任务已生成",
+                "规则「" + taskTitle(rule) + "」已生成 " + planDate + " 的任务",
+                NotificationService.TYPE_PERIODIC_SUCCESS + ":" + rule.getPeriodicTaskId() + ":" + planDate);
+    }
+
+    private void notifyFail(PeriodicTask rule, LocalDate planDate) {
+        notifyQuietly(NotificationService.TYPE_PERIODIC_FAIL, "周期任务生成失败",
+                "规则「" + taskTitle(rule) + "」在 " + planDate + " 生成任务失败，请检查后重试",
+                NotificationService.TYPE_PERIODIC_FAIL + ":" + rule.getPeriodicTaskId() + ":" + planDate);
+    }
+
+    private TransactionTemplate transactionTemplate() {
+        return new TransactionTemplate(transactionManager);
     }
 
     /**
@@ -265,6 +430,87 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
      */
     private int countPending(PeriodicTask rule) {
         return pendingPlanDates(rule, LocalDate.now()).size();
+    }
+
+    /**
+     * 历史缺口追溯：返回规则在 [from, to] 内应生成、但台账无成功记录的到期日期。
+     * 为避免把台账启用前、无法追溯的历史期误判为缺口，扫描起点不早于该规则台账的首条计划日期。
+     */
+    @Override
+    public List<LocalDate> findMissingPlanDates(String id, LocalDate from, LocalDate to) {
+        PeriodicTask rule = getById(id);
+        if (rule == null || rule.getStartDate() == null) {
+            return List.of();
+        }
+        LocalDate today = LocalDate.now();
+        LocalDate end = (to == null || to.isAfter(today)) ? today : to;
+        LocalDate ledgerStart = earliestLedgerPlanDate(id);
+        if (ledgerStart == null) {
+            // 尚无台账记录，说明该规则还未在台账启用后生成过，无从追溯
+            return List.of();
+        }
+        LocalDate start = from == null || from.isBefore(ledgerStart) ? ledgerStart : from;
+        if (start.isAfter(end)) {
+            return List.of();
+        }
+        List<LocalDate> expected;
+        try {
+            expected = dueDatesBetween(rule, start, end);
+        } catch (Exception e) {
+            log.warn("计算周期规则到期日期失败，规则ID：{}", id, e);
+            return List.of();
+        }
+        if (expected.isEmpty()) {
+            return List.of();
+        }
+        Set<LocalDate> succeeded = new HashSet<>();
+        List<PeriodicTaskGeneration> rows = generationMapper.selectList(
+                Wrappers.<PeriodicTaskGeneration>lambdaQuery()
+                        .eq(PeriodicTaskGeneration::getPeriodicTaskId, id)
+                        .eq(PeriodicTaskGeneration::getStatus, GEN_SUCCESS)
+                        .between(PeriodicTaskGeneration::getPlanDate, start, end));
+        for (PeriodicTaskGeneration row : rows) {
+            succeeded.add(row.getPlanDate());
+        }
+        List<LocalDate> missing = new ArrayList<>();
+        for (LocalDate date : expected) {
+            if (!succeeded.contains(date)) {
+                missing.add(date);
+            }
+        }
+        return missing;
+    }
+
+    /**
+     * 规则台账最早的计划日期，作为可追溯起点；无记录返回 null
+     */
+    private LocalDate earliestLedgerPlanDate(String id) {
+        List<PeriodicTaskGeneration> rows = generationMapper.selectList(
+                Wrappers.<PeriodicTaskGeneration>lambdaQuery()
+                        .eq(PeriodicTaskGeneration::getPeriodicTaskId, id)
+                        .orderByAsc(PeriodicTaskGeneration::getPlanDate)
+                        .last("LIMIT 1"));
+        return rows.isEmpty() ? null : rows.get(0).getPlanDate();
+    }
+
+    /**
+     * 规则在 [from, to] 内所有符合周期条件的日期，单次最多 MAX_PENDING_PER_RULE 条
+     */
+    private List<LocalDate> dueDatesBetween(PeriodicTask rule, LocalDate from, LocalDate to) {
+        List<LocalDate> dates = new ArrayList<>();
+        LocalDate cursor = nextOnOrAfter(rule, from);
+        while (cursor != null && !cursor.isAfter(to) && dates.size() < MAX_PENDING_PER_RULE) {
+            dates.add(cursor);
+            cursor = nextAfter(rule, cursor);
+        }
+        return dates;
+    }
+
+    private String truncate(String value, int max) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     /**

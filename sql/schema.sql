@@ -123,6 +123,24 @@ CREATE TABLE IF NOT EXISTS `notification` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='站内通知表';
 
 -- ----------------------------------------------------------------------------
+-- 7. 周期任务生成台账表
+--    每条「规则 + 计划日期」至多一条，用于周期生成的幂等兜底与历史缺口追溯。
+-- ----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `periodic_task_generation` (
+  `generation_id`    VARCHAR(32)  NOT NULL COMMENT '台账ID',
+  `periodic_task_id` VARCHAR(32)  NOT NULL COMMENT '周期规则ID',
+  `plan_date`        DATE         NOT NULL COMMENT '计划日期',
+  `task_id`          VARCHAR(32)  DEFAULT NULL COMMENT '生成的任务ID，处理中/失败为空',
+  `status`           VARCHAR(16)  NOT NULL COMMENT '状态：SUCCESS成功、FAIL失败、GENERATING处理中',
+  `fail_reason`      VARCHAR(255) DEFAULT NULL COMMENT '失败原因（截断）',
+  `created_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updated_time`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  PRIMARY KEY (`generation_id`),
+  UNIQUE KEY `uk_generation_rule_date` (`periodic_task_id`, `plan_date`),
+  KEY `idx_generation_status` (`periodic_task_id`, `status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci COMMENT='周期任务生成台账表';
+
+-- ----------------------------------------------------------------------------
 -- 初始任务状态
 -- 同时按 ID 和名称判断，任一项已存在则跳过，避免覆盖用户修改。
 -- “待规划”来自当前开发库的现有配置，不属于后端固定依赖；如不需要，

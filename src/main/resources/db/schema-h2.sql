@@ -79,3 +79,19 @@ CREATE TABLE IF NOT EXISTS notification (
 );
 
 CREATE INDEX IF NOT EXISTS idx_read_created ON notification (read_status, created_time);
+
+CREATE TABLE IF NOT EXISTS periodic_task_generation (
+    generation_id VARCHAR(32) NOT NULL,
+    periodic_task_id VARCHAR(32) NOT NULL,
+    plan_date DATE NOT NULL,
+    task_id VARCHAR(32) DEFAULT NULL,
+    status VARCHAR(16) NOT NULL,
+    fail_reason VARCHAR(255) DEFAULT NULL,
+    created_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (generation_id),
+    CONSTRAINT uk_generation_rule_date UNIQUE (periodic_task_id, plan_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_generation_status
+    ON periodic_task_generation (periodic_task_id, status);

@@ -5,6 +5,9 @@ import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
 
+import java.time.LocalDate;
+import java.util.List;
+
 /**
  * 周期任务规则表(PeriodicTask)表服务接口
  */
@@ -34,4 +37,14 @@ public interface PeriodicTaskService extends IService<PeriodicTask> {
      * 计算并填充下次计划日期与待补生成期数
      */
     void fillPlanInfo(PeriodicTask rule);
+
+    /**
+     * 历史缺口追溯：返回规则在 [from, to] 内应生成、但台账无成功记录的到期日期。
+     * 仅追溯台账已开始记录的区间（早于台账首条记录的期不参与），避免把台账启用前的历史期误判为缺口。
+     *
+     * @param id   规则ID
+     * @param from 起始日期（可空，空则从台账首条记录起）
+     * @param to   截止日期（可空，空则到今天；超过今天按今天）
+     */
+    List<LocalDate> findMissingPlanDates(String id, LocalDate from, LocalDate to);
 }
