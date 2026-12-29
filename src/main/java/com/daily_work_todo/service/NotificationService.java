@@ -28,6 +28,23 @@ public interface NotificationService extends IService<Notification> {
     int createIfAbsent(String type, String title, String content, String bizKey);
 
     /**
+     * 按业务去重键写入通知：不存在则新增，已存在则只更新标题与正文。
+     * 不重置创建时间与已读状态，避免周期性成功通知每日置顶、每日产生未读。
+     *
+     * @return 实际新增条数（0 或 1）
+     */
+    int upsertByBizKey(String type, String title, String content, String bizKey);
+
+    /**
+     * 清理过期通知：已读超过保留天数、未读超过保留天数的记录删除
+     *
+     * @param readRetainDays   已读通知保留天数
+     * @param unreadRetainDays 未读通知保留天数，小于已读保留天数时按已读保留天数处理
+     * @return 实际删除条数
+     */
+    int cleanupExpired(int readRetainDays, int unreadRetainDays);
+
+    /**
      * 查询通知列表，按创建时间降序
      *
      * @param unreadOnly 是否只看未读

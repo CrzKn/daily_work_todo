@@ -389,9 +389,10 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     }
 
     private void notifySuccess(PeriodicTask rule, LocalDate planDate) {
-        notifyQuietly(NotificationService.TYPE_PERIODIC_SUCCESS, "周期任务已生成",
+        // 成功通知每规则只保留一条：固定业务键，命中后仅刷新正文为最近一次生成日期，避免每期一条无限膨胀
+        upsertQuietly(NotificationService.TYPE_PERIODIC_SUCCESS, "周期任务已生成",
                 "规则「" + taskTitle(rule) + "」已生成 " + planDate + " 的任务",
-                NotificationService.TYPE_PERIODIC_SUCCESS + ":" + rule.getPeriodicTaskId() + ":" + planDate);
+                NotificationService.TYPE_PERIODIC_SUCCESS + ":" + rule.getPeriodicTaskId());
     }
 
     private void notifyFail(PeriodicTask rule, LocalDate planDate) {
@@ -410,6 +411,17 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     private void notifyQuietly(String type, String title, String content, String bizKey) {
         try {
             notificationService.createIfAbsent(type, title, content, bizKey);
+        } catch (Exception e) {
+            log.warn("写入站内通知失败，业务键：{}", bizKey, e);
+        }
+    }
+
+    /**
+     * 发送可覆盖的站内通知（同一业务键只保留一条）；通知写入失败不影响任务生成结果
+     */
+    private void upsertQuietly(String type, String title, String content, String bizKey) {
+        try {
+            notificationService.upsertByBizKey(type, title, content, bizKey);
         } catch (Exception e) {
             log.warn("写入站内通知失败，业务键：{}", bizKey, e);
         }

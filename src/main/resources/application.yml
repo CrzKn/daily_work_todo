@@ -35,6 +35,16 @@ mybatis-plus:
   configuration:
     map-underscore-to-camel-case: true
 
+notification:
+  # 截止提醒扫描间隔
+  scan-cron: 0 */10 * * * ?
+  # 过期通知清理时机，避开 00:05 的周期任务生成
+  cleanup-cron: 0 30 0 * * ?
+  # 已读通知保留天数，超期删除
+  read-retain-days: 30
+  # 未读通知保留天数，不得小于已读保留天数
+  unread-retain-days: 90
+
 logging:
   level:
     com.daily_work_todo.mapper: info

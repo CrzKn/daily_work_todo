@@ -67,6 +67,43 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     }
 
     @Override
+    public int upsertByBizKey(String type, String title, String content, String bizKey) {
+        if (bizKey == null || bizKey.isEmpty()) {
+            return createIfAbsent(type, title, content, null);
+        }
+        if (!lambdaQuery().eq(Notification::getBizKey, bizKey).exists()) {
+            return createIfAbsent(type, title, content, bizKey);
+        }
+        // 已存在时只刷新标题与正文，保留原创建时间与已读状态，避免每日置顶或产生新的未读
+        baseMapper.update(null, Wrappers.<Notification>lambdaUpdate()
+                .eq(Notification::getBizKey, bizKey)
+                .set(Notification::getTitle, title)
+                .set(Notification::getContent, content));
+        return 0;
+    }
+
+    @Override
+    public int cleanupExpired(int readRetainDays, int unreadRetainDays) {
+        // 未读保留期不得短于已读保留期，防止配置写反导致未读通知先被清掉
+        int readDays = Math.max(readRetainDays, 1);
+        int unreadDays = Math.max(unreadRetainDays, readDays);
+        Date readCutoff = daysAgo(readDays);
+        Date unreadCutoff = daysAgo(unreadDays);
+        return baseMapper.delete(Wrappers.<Notification>lambdaQuery()
+                .and(w -> w
+                        .nested(n -> n.eq(Notification::getReadStatus, 1)
+                                .lt(Notification::getCreatedTime, readCutoff))
+                        .or()
+                        .nested(n -> n.eq(Notification::getReadStatus, 0)
+                                .lt(Notification::getCreatedTime, unreadCutoff))));
+    }
+
+    /** 当前时间往前推指定天数 */
+    private Date daysAgo(int days) {
+        return new Date(System.currentTimeMillis() - days * 24L * 60 * 60 * 1000);
+    }
+
+    @Override
     public List<Notification> listNotifications(boolean unreadOnly, Integer limit) {
         int size = limit == null || limit <= 0 ? DEFAULT_LIST_SIZE : Math.min(limit, MAX_LIST_SIZE);
         return lambdaQuery()
