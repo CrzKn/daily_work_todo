@@ -11,6 +11,7 @@ import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PtStatusService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
 import java.text.SimpleDateFormat;
@@ -56,7 +57,12 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
         notification.setBizKey(bizKey);
         notification.setReadStatus(0);
         notification.setCreatedTime(new Date());
-        return save(notification) ? 1 : 0;
+        try {
+            return save(notification) ? 1 : 0;
+        } catch (DuplicateKeyException e) {
+            // 并发扫描时另一线程已插入相同 biz_key，按已存在处理
+            return 0;
+        }
     }
 
     @Override
@@ -127,7 +133,11 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
                     ? "任务「" + taskTitle + "」已于 " + formatter.format(deadline) + " 逾期"
                     : "任务「" + taskTitle + "」将在 " + formatter.format(deadline) + " 到期";
             String bizKey = type + ":" + task.getPtId() + ":" + deadline.getTime();
-            created += createIfAbsent(type, title, content, bizKey);
+            try {
+                created += createIfAbsent(type, title, content, bizKey);
+            } catch (Exception e) {
+                log.warn("写入截止提醒失败，任务 {}，业务键 {}", task.getPtId(), bizKey, e);
+            }
         }
         if (created > 0) {
             log.info("截止日期提醒扫描完成，新增 {} 条通知", created);
