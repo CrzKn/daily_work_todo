@@ -305,6 +305,7 @@ public class PersonalTaskController {
      * 恢复后清空归档时间，任务重新出现在任务看板。
      */
     @PutMapping("/restore")
+    @Transactional(rollbackFor = Exception.class)
     public boolean restore(@RequestBody RestoreTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getPtStatusId() == null) {
@@ -326,14 +327,40 @@ public class PersonalTaskController {
         if (ids.isEmpty()) {
             return false;
         }
-        return personalTaskService.lambdaUpdate()
+        // 先筛出真正处于已归档状态的任务，用于恢复后的跨列归位
+        List<String> archivedIds = personalTaskService.lambdaQuery()
                 .in(PersonalTask::getPtId, ids)
+                .eq(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
+                .list()
+                .stream()
+                .map(PersonalTask::getPtId)
+                .collect(Collectors.toList());
+        if (archivedIds.isEmpty()) {
+            return false;
+        }
+        boolean restored = personalTaskService.lambdaUpdate()
+                .in(PersonalTask::getPtId, archivedIds)
                 // 仅恢复当前处于已归档状态的任务
                 .eq(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
                 .set(PersonalTask::getPtStatusId, target.getPtStatusId())
                 .set(PersonalTask::getArchivedTime, null)
                 .set(PersonalTask::getUpdatedTime, new Date())
                 .update();
+        if (!restored) {
+            return false;
+        }
+        // 恢复到不同列时按目标列归位规则处理排序值，避免旧列 sort_order 带入新列
+        List<String> movedIds = personalTaskService.lambdaQuery()
+                .in(PersonalTask::getPtId, archivedIds)
+                .eq(PersonalTask::getPtStatusId, target.getPtStatusId())
+                .list()
+                .stream()
+                .map(PersonalTask::getPtId)
+                .collect(Collectors.toList());
+        if (!movedIds.isEmpty()) {
+            placeMovedTasksByPriority(target.getPtStatusId(), movedIds);
+        }
+        return true;
     }
 
     /**
