@@ -11,18 +11,20 @@ import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
 import com.daily_work_todo.service.NotificationService;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -31,6 +33,7 @@ import java.util.stream.Collectors;
  * @author makejava
  * @since 2026-11-07 20:33:13
  */
+@Slf4j
 @RestController
 @RequestMapping("/personalTask")
 public class PersonalTaskController {
@@ -91,6 +94,7 @@ public class PersonalTaskController {
      * 截止日期置空需显式提交 clearDeadline=true（MyBatis-Plus 默认忽略 null 字段）
      */
     @PutMapping
+    @Transactional(rollbackFor = Exception.class)
     public boolean updateById(@RequestBody PersonalTask personalTask) {
         personalTask.setUpdatedTime(new Date());
         String clearArchivedForId = null;
@@ -129,27 +133,37 @@ public class PersonalTaskController {
                 movedTaskId = personalTask.getPtId();
             }
         }
-        boolean ok = personalTaskService.updateById(personalTask);
-        if (ok && clearArchivedForId != null) {
-            personalTaskService.lambdaUpdate()
+        if (!personalTaskService.updateById(personalTask)) {
+            // 首步更新未命中任何行，尚未产生中间态，直接返回失败
+            return false;
+        }
+        // 以下步骤与首步更新处于同一事务：任一步失败即抛异常整体回滚，避免留下半新半旧的数据
+        if (clearArchivedForId != null) {
+            boolean archivedCleared = personalTaskService.lambdaUpdate()
                     .eq(PersonalTask::getPtId, clearArchivedForId)
                     .set(PersonalTask::getArchivedTime, null)
                     .update();
+            if (!archivedCleared) {
+                throw new IllegalStateException("更新任务失败：清空归档时间未生效，已回滚");
+            }
         }
-        if (ok && movedTaskId != null) {
-            ok = placeMovedTaskByPriority(movedTaskId, personalTask.getPtStatusId());
+        if (movedTaskId != null) {
+            placeMovedTasksByPriority(personalTask.getPtStatusId(), List.of(movedTaskId));
         }
-        if (ok && clearDeadline) {
-            personalTaskService.lambdaUpdate()
+        if (clearDeadline) {
+            boolean deadlineCleared = personalTaskService.lambdaUpdate()
                     .eq(PersonalTask::getPtId, personalTask.getPtId())
                     .set(PersonalTask::getDeadlineTime, null)
                     .update();
+            if (!deadlineCleared) {
+                throw new IllegalStateException("更新任务失败：清空截止时间未生效，已回滚");
+            }
         }
-        if (ok && deadlineChanged) {
+        if (deadlineChanged) {
             // 截止时间变了，旧的临近截止/逾期通知已失效，删除后由下一轮扫描按新时间重算
             notificationService.clearDeadlineNotifications(personalTask.getPtId());
         }
-        return ok;
+        return true;
     }
 
     /**
@@ -158,6 +172,7 @@ public class PersonalTaskController {
      * 仅对当前仍处于该状态的任务生效，避免拖拽期间状态被其他操作修改造成串列。
      */
     @PutMapping("/sort")
+    @Transactional(rollbackFor = Exception.class)
     public boolean sortWithinColumn(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtStatusId() == null
                 || request.getPtIds() == null || request.getPtIds().isEmpty()) {
@@ -173,16 +188,16 @@ public class PersonalTaskController {
         if (ids.isEmpty()) {
             return false;
         }
-        return rewriteColumnSort(statusId, ids);
+        rewriteColumnSort(statusId, ids);
+        return true;
     }
 
-    private boolean rewriteColumnSort(String statusId, List<String> ids) {
+    private void rewriteColumnSort(String statusId, List<String> ids) {
         Map<String, PersonalTask> taskMap = new HashMap<>();
         for (PersonalTask task : personalTaskService.listByIds(ids)) {
             taskMap.put(task.getPtId(), task);
         }
         int order = SORT_STEP;
-        boolean allOk = true;
         for (String id : ids) {
             PersonalTask task = taskMap.get(id);
             // 只重排仍在该列的任务；顺序未变化时跳过写库
@@ -193,35 +208,58 @@ public class PersonalTaskController {
                         .eq(PersonalTask::getPtStatusId, statusId)
                         .set(PersonalTask::getSortOrder, order)
                         .update();
-                if (!ok) allOk = false;
+                if (!ok) {
+                    // 事务内抛异常回滚，避免留下半新半旧的排序值
+                    throw new IllegalStateException("列内排序失败：任务可能已被并发修改，请刷新后重试");
+                }
             }
             order += SORT_STEP;
         }
-        return allOk;
     }
 
     /**
-     * 跨列移动后的归位：目标列没有手动排序时清空排序值，按默认规则展示；
-     * 已有手动排序时，将移入任务放到首个更低优先级任务之前，并保留其他任务的相对顺序。
+     * 跨列移动后的归位（支持一次移动多个任务）：目标列没有手动排序时清空排序值，按默认规则展示；
+     * 已有手动排序时，把移入任务按同一比较器排序后逐个插到首个更低优先级任务之前。
+     * 整列数据只读一次、排序值只重写一次，避免逐任务重复读写整列（原实现为 O(n²)）。
      */
-    private boolean placeMovedTaskByPriority(String taskId, String statusId) {
-        PersonalTask moved = personalTaskService.getById(taskId);
-        if (moved == null || !statusId.equals(moved.getPtStatusId())) {
-            return false;
+    private void placeMovedTasksByPriority(String statusId, List<String> movedTaskIds) {
+        if (movedTaskIds == null || movedTaskIds.isEmpty()) {
+            return;
         }
+        Set<String> movedIds = new HashSet<>(movedTaskIds);
         List<PersonalTask> targetTasks = new ArrayList<>(personalTaskService.lambdaQuery()
                 .eq(PersonalTask::getPtStatusId, statusId)
-                .ne(PersonalTask::getPtId, taskId)
                 .list());
-        boolean hasManualSort = targetTasks.stream().anyMatch(task -> task.getSortOrder() != null);
-        if (!hasManualSort) {
-            if (moved.getSortOrder() == null) {
-                return true;
+        Map<String, PersonalTask> movedMap = new HashMap<>();
+        List<PersonalTask> existingTasks = new ArrayList<>();
+        for (PersonalTask task : targetTasks) {
+            if (movedIds.contains(task.getPtId())) {
+                movedMap.put(task.getPtId(), task);
+            } else {
+                existingTasks.add(task);
             }
-            return personalTaskService.lambdaUpdate()
-                    .eq(PersonalTask::getPtId, taskId)
+        }
+        if (movedMap.size() != movedIds.size()) {
+            throw new IllegalStateException("跨列移动归位失败：任务状态与目标列不一致，请刷新后重试");
+        }
+
+        // 判断目标列是否已有手动排序时只看移入前的任务，与单条移动的判定口径一致
+        boolean hasManualSort = existingTasks.stream().anyMatch(task -> task.getSortOrder() != null);
+        if (!hasManualSort) {
+            List<String> toClear = movedTaskIds.stream()
+                    .filter(id -> movedMap.get(id).getSortOrder() != null)
+                    .collect(Collectors.toList());
+            if (toClear.isEmpty()) {
+                return;
+            }
+            boolean cleared = personalTaskService.lambdaUpdate()
+                    .in(PersonalTask::getPtId, toClear)
                     .set(PersonalTask::getSortOrder, null)
                     .update();
+            if (!cleared) {
+                throw new IllegalStateException("跨列移动归位失败：清空原排序值未生效，已回滚");
+            }
+            return;
         }
 
         Map<String, Integer> priorityOrders = new HashMap<>();
@@ -229,7 +267,7 @@ public class PersonalTaskController {
             priorityOrders.put(priority.getPriorityId(), priority.getPriorityOrder());
         }
         // 与看板 SQL 使用相同的现有任务顺序，避免插入后其他任务的位置发生变化
-        targetTasks.sort(Comparator
+        Comparator<PersonalTask> boardOrder = Comparator
                 .comparingInt((PersonalTask task) -> task.getSortOrder() == null ? 1 : 0)
                 .thenComparing(PersonalTask::getSortOrder, Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparingInt(task -> priorityOrderOf(task, priorityOrders))
@@ -237,16 +275,21 @@ public class PersonalTaskController {
                         Comparator.nullsLast(Comparator.<Date>reverseOrder()))
                 .thenComparing(PersonalTask::getUpdatedTime,
                         Comparator.nullsLast(Comparator.<Date>reverseOrder()))
-                .thenComparing(PersonalTask::getPtId));
+                .thenComparing(PersonalTask::getPtId);
+        existingTasks.sort(boardOrder);
+        List<PersonalTask> movedTasks = new ArrayList<>(movedMap.values());
+        movedTasks.sort(boardOrder);
 
-        int movedPriority = priorityOrderOf(moved, priorityOrders);
-        int insertIndex = 0;
-        while (insertIndex < targetTasks.size()
-                && priorityOrderOf(targetTasks.get(insertIndex), priorityOrders) <= movedPriority) {
-            insertIndex++;
+        for (PersonalTask moved : movedTasks) {
+            int movedPriority = priorityOrderOf(moved, priorityOrders);
+            int insertIndex = 0;
+            while (insertIndex < existingTasks.size()
+                    && priorityOrderOf(existingTasks.get(insertIndex), priorityOrders) <= movedPriority) {
+                insertIndex++;
+            }
+            existingTasks.add(insertIndex, moved);
         }
-        targetTasks.add(insertIndex, moved);
-        return rewriteColumnSort(statusId, targetTasks.stream()
+        rewriteColumnSort(statusId, existingTasks.stream()
                 .map(PersonalTask::getPtId)
                 .collect(Collectors.toList()));
     }
@@ -318,6 +361,7 @@ public class PersonalTaskController {
      * 状态变更时维护归档时间：进入历史状态写入当前时间，离开历史状态置空。
      */
     @PutMapping("/batch/status")
+    @Transactional(rollbackFor = Exception.class)
     public boolean batchUpdateStatus(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getPtStatusId() == null) {
@@ -342,9 +386,10 @@ public class PersonalTaskController {
         }
         // 逐任务处理：需要根据旧状态决定归档时间的处理方式
         List<PersonalTask> tasks = personalTaskService.listByIds(ids);
-        boolean allOk = true;
         // 离开历史状态的任务需显式清空归档时间：updateById 忽略 null 字段，收集后统一批量置空
         List<String> clearArchivedIds = new ArrayList<>();
+        // 本次移动的任务收集后统一归位，避免逐任务重复读写整列（O(n²)）
+        List<String> movedIds = new ArrayList<>();
         for (PersonalTask task : tasks) {
             if (task.getPtStatusId() != null && task.getPtStatusId().equals(target.getPtStatusId())) {
                 // 状态未变，跳过
@@ -364,24 +409,23 @@ public class PersonalTaskController {
                 clearArchivedIds.add(task.getPtId());
             }
             // 历史状态之间流转：不设置 archivedTime，保留原值
-            boolean ok = personalTaskService.updateById(update);
-            if (ok) {
-                // 与单条跨列拖拽一致：默认归位或按优先级插入已有手动顺序
-                ok = placeMovedTaskByPriority(task.getPtId(), target.getPtStatusId());
-            } else {
-                // 更新失败则不清理，避免仅清空归档时间造成状态与完成时间不一致
-                clearArchivedIds.remove(task.getPtId());
+            if (!personalTaskService.updateById(update)) {
+                throw new IllegalStateException("批量修改状态失败：任务可能已被删除，已回滚");
             }
-            if (!ok) allOk = false;
+            movedIds.add(task.getPtId());
         }
+        // 与单条跨列拖拽一致：默认归位或按优先级插入已有手动顺序，整列只重排一次
+        placeMovedTasksByPriority(target.getPtStatusId(), movedIds);
         if (!clearArchivedIds.isEmpty()) {
             boolean cleared = personalTaskService.lambdaUpdate()
                     .in(PersonalTask::getPtId, clearArchivedIds)
                     .set(PersonalTask::getArchivedTime, null)
                     .update();
-            if (!cleared) allOk = false;
+            if (!cleared) {
+                throw new IllegalStateException("批量修改状态失败：清空归档时间未生效，已回滚");
+            }
         }
-        return allOk;
+        return true;
     }
 
     /**
@@ -417,6 +461,7 @@ public class PersonalTaskController {
      * 未传 tagMode 时默认为 replace。
      */
     @PutMapping("/batch/tag")
+    @Transactional(rollbackFor = Exception.class)
     public boolean batchUpdateTag(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getTagId() == null) {
@@ -444,7 +489,6 @@ public class PersonalTaskController {
 
         // 逐任务处理标签字符串
         List<PersonalTask> tasks = personalTaskService.listByIds(ids);
-        boolean allOk = true;
         for (PersonalTask task : tasks) {
             String newTagIdStr = computeNewTagId(task.getTagId(), targetTagId, mode);
             boolean ok = personalTaskService.lambdaUpdate()
@@ -452,9 +496,11 @@ public class PersonalTaskController {
                     .set(PersonalTask::getTagId, newTagIdStr)
                     .set(PersonalTask::getUpdatedTime, new Date())
                     .update();
-            if (!ok) allOk = false;
+            if (!ok) {
+                throw new IllegalStateException("批量修改标签失败：任务可能已被删除，已回滚");
+            }
         }
-        return allOk;
+        return true;
     }
 
     /**
@@ -534,31 +580,14 @@ public class PersonalTaskController {
     }
 
     /**
-     * 往日已完成的任务自动转为「已归档」：
-     * 所有「视为已完成」（is_history=1）且非「已归档」的未删除状态下，
-     * 完成时间（进入该状态时写入的归档时间，缺失时用更新时间兜底）早于今天的任务，第二天自动归档。
-     * 归档时间保持完成时间不变，保证历史回看的排序稳定。
+     * 自动归档是看板/历史读取的附带动作：归档本身在 service 内单事务执行，
+     * 事务失败只记录警告，不影响本次读取结果（下次读取会重新尝试归档）。
      */
-    private void autoArchiveCompletedTasks() {
-        LocalDate today = LocalDate.now();
-        List<PersonalTask> doneTasks = personalTaskService.lambdaQuery()
-                .inSql(PersonalTask::getPtStatusId,
-                        "SELECT pt_status_id FROM pt_status WHERE delete_status = 0 AND is_history = 1 AND pt_status_id <> '"
-                                + STATUS_ARCHIVED_ID + "'")
-                .list();
-        for (PersonalTask task : doneTasks) {
-            Date ref = task.getArchivedTime() != null ? task.getArchivedTime() : task.getUpdatedTime();
-            if (ref == null) {
-                continue;
-            }
-            LocalDate refDate = ref.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
-            if (refDate.isBefore(today)) {
-                personalTaskService.lambdaUpdate()
-                        .eq(PersonalTask::getPtId, task.getPtId())
-                        .set(PersonalTask::getPtStatusId, STATUS_ARCHIVED_ID)
-                        .set(PersonalTask::getUpdatedTime, new Date())
-                        .update();
-            }
+    private void archiveCompletedTasksQuietly() {
+        try {
+            personalTaskService.archiveCompletedTasks();
+        } catch (RuntimeException e) {
+            log.warn("自动归档失败，本次读取跳过归档", e);
         }
     }
 
@@ -577,7 +606,7 @@ public class PersonalTaskController {
     @GetMapping("/page")
     public PageResult<PersonalTask> page(PersonalTaskQuery query) {
         // 往日已完成的任务先自动归档，看板不再展示
-        autoArchiveCompletedTasks();
+        archiveCompletedTasksQuietly();
         return personalTaskService.pageBoardTasks(query);
     }
 
@@ -589,7 +618,7 @@ public class PersonalTaskController {
     @GetMapping("/history")
     public PageResult<PersonalTask> history(PersonalTaskQuery query) {
         // 往日已完成的任务先自动归档
-        autoArchiveCompletedTasks();
+        archiveCompletedTasksQuietly();
         return personalTaskService.pageHistoryTasks(query);
     }
 }

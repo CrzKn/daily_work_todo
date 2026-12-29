@@ -21,4 +21,15 @@ public class GlobalExceptionHandler {
         result.put("message", e.getMessage());
         return result;
     }
+
+    /**
+     * 多步写事务内的步骤失败：事务已整体回滚，返回 409 并带上可读原因
+     */
+    @ExceptionHandler(IllegalStateException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public Map<String, String> handleIllegalState(IllegalStateException e) {
+        Map<String, String> result = new HashMap<>();
+        result.put("message", e.getMessage());
+        return result;
+    }
 }

@@ -22,4 +22,15 @@ public interface PersonalTaskService extends IService<PersonalTask> {
      * 分页查询已归档任务，筛选与排序在数据库完成
      */
     PageResult<PersonalTask> pageHistoryTasks(PersonalTaskQuery query);
+
+    /**
+     * 往日已完成的任务自动转为「已归档」：
+     * 所有「视为已完成」（is_history=1）且非「已归档」的未删除状态下，
+     * 完成时间（进入该状态时写入的归档时间，缺失时用更新时间兜底）早于今天的任务，第二天自动归档。
+     * 归档时间保持完成时间不变，保证历史回看的排序稳定。
+     * 单事务执行：任一条写库未生效即抛 IllegalStateException 整体回滚，由调用方决定是否影响本次读取。
+     *
+     * @return 本次归档的任务条数
+     */
+    int archiveCompletedTasks();
 }
