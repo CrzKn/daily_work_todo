@@ -15,8 +15,10 @@ import com.daily_work_todo.service.PtStatusService;
 import com.daily_work_todo.service.TagsService;
 import com.daily_work_todo.service.NotificationService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -689,9 +691,17 @@ public class PersonalTaskController {
     /**
      * 根据主键查询个人任务
      */
+    /**
+     * 按 id 查询任务详情：任务不存在或已删除时返回 404 + 可读提示，
+     * 避免以 200 空响应体返回导致前端 JSON 解析失败
+     */
     @GetMapping("/{id}")
     public PersonalTask getById(@PathVariable("id") String id) {
-        return personalTaskService.getById(id);
+        PersonalTask task = personalTaskService.getById(id);
+        if (task == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已被删除");
+        }
+        return task;
     }
 
     /**

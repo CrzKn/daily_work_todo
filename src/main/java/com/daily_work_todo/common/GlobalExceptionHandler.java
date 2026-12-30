@@ -3,6 +3,7 @@ package com.daily_work_todo.common;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -115,6 +117,16 @@ public class GlobalExceptionHandler {
             return body("请求参数格式不正确");
         }
         return body("参数「" + e.getFieldErrors().get(0).getField() + "」格式不正确");
+    }
+
+    /**
+     * 业务代码主动抛出的状态异常（如按 id 查询不到任务抛 404）：
+     * 保留其状态码并以统一 `{"message": ...}` 结构返回原因，不被兜底的 500 覆盖
+     */
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> handleResponseStatus(ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode())
+                .body(body(messageOr(e.getReason(), "请求的资源不存在")));
     }
 
     /**
