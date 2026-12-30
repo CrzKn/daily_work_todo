@@ -213,10 +213,6 @@ public class DataExportImportController {
         Map<String, String> tagNameToId = importTags(importData.getTags(), result);
         Map<String, String> priorityNameToId = importPriorities(importData.getPriorities(), result);
         Map<String, String> statusNameToId = importStatuses(importData.getStatuses(), result);
-        // 导入的状态可能「排序最小且视为已完成」，会让此后新建的任务一创建即完成并从看板消失
-        if (importData.getStatuses() != null && !importData.getStatuses().isEmpty()) {
-            ptStatusService.validateDefaultStatusNotHistory(null, null);
-        }
         if (overwrite && !result.getErrors().isEmpty()) {
             throw overwriteFailure("字典表处理失败，导入未执行：" + summarizeErrors(result), null, null);
         }
@@ -295,6 +291,11 @@ public class DataExportImportController {
             periodicsToSave.add(built);
             filePeriodicKeys.add(key);
         }
+
+        // 字典处理与任务/规则构建均已完成，所有状态（含任务引用触发的软删除状态恢复）已写入当前事务，
+        // 统一校验默认状态不变量：禁止导入造出「排序最小且视为已完成」的状态，
+        // 否则此后新建任务会一创建即被视为已完成并从看板消失
+        ptStatusService.validateDefaultStatusNotHistory(null, null);
 
         // 3. 覆盖模式：先自动备份当前数据，再清空任务表和周期规则表，最后整体写入
         if (overwrite) {
