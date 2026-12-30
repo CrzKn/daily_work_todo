@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS personal_task (
     PRIMARY KEY (pt_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_pt_status ON personal_task (pt_status_id);
+
 CREATE TABLE IF NOT EXISTS periodic_task (
     periodic_task_id VARCHAR(32) NOT NULL,
     title VARCHAR(200) NOT NULL,

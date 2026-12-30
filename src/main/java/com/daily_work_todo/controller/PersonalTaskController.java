@@ -8,12 +8,12 @@ import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.Prioritys;
 import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.entity.Tags;
+import com.daily_work_todo.service.AutoArchiveCoordinator;
 import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
 import com.daily_work_todo.service.TagsService;
 import com.daily_work_todo.service.NotificationService;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -35,7 +35,6 @@ import java.util.stream.Collectors;
  * @author makejava
  * @since 2026-11-07 20:33:13
  */
-@Slf4j
 @RestController
 @RequestMapping("/personalTask")
 public class PersonalTaskController {
@@ -61,6 +60,9 @@ public class PersonalTaskController {
 
     @Autowired
     private NotificationService notificationService;
+
+    @Autowired
+    private AutoArchiveCoordinator autoArchiveCoordinator;
 
     /**
      * 新增个人任务
@@ -685,18 +687,6 @@ public class PersonalTaskController {
     }
 
     /**
-     * 自动归档是看板/历史读取的附带动作：归档本身在 service 内单事务执行，
-     * 事务失败只记录警告，不影响本次读取结果（下次读取会重新尝试归档）。
-     */
-    private void archiveCompletedTasksQuietly() {
-        try {
-            personalTaskService.archiveCompletedTasks();
-        } catch (RuntimeException e) {
-            log.warn("自动归档失败，本次读取跳过归档", e);
-        }
-    }
-
-    /**
      * 根据主键查询个人任务
      */
     @GetMapping("/{id}")
@@ -710,8 +700,8 @@ public class PersonalTaskController {
      */
     @GetMapping("/page")
     public PageResult<PersonalTask> page(PersonalTaskQuery query) {
-        // 往日已完成的任务先自动归档，看板不再展示
-        archiveCompletedTasksQuietly();
+        // 往日已完成的任务先自动归档（读接口内节流，避免多列并发重复扫描），看板不再展示
+        autoArchiveCoordinator.archiveIfDue();
         return personalTaskService.pageBoardTasks(query);
     }
 
@@ -722,8 +712,8 @@ public class PersonalTaskController {
      */
     @GetMapping("/history")
     public PageResult<PersonalTask> history(PersonalTaskQuery query) {
-        // 往日已完成的任务先自动归档
-        archiveCompletedTasksQuietly();
+        // 往日已完成的任务先自动归档（读接口内节流）
+        autoArchiveCoordinator.archiveIfDue();
         return personalTaskService.pageHistoryTasks(query);
     }
 }

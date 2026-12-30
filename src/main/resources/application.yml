@@ -45,6 +45,12 @@ notification:
   # 未读通知保留天数，不得小于已读保留天数
   unread-retain-days: 90
 
+auto-archive:
+  # 往日已完成任务自动归档的每日执行时机，避开 00:05 周期生成与 00:30 通知清理
+  cron: 0 10 0 * * ?
+  # 看板/历史读接口触发归档的最小间隔（秒），避免多列并发请求重复全量扫描
+  throttle-seconds: 60
+
 logging:
   level:
     com.daily_work_todo.mapper: info

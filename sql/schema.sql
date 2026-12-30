@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS `personal_task` (
   `deadline_time`  DATETIME     NULL DEFAULT NULL COMMENT '截止时间',
   `archived_time`  DATETIME     NULL DEFAULT NULL COMMENT '进入历史状态的时间；离开历史状态时清空',
   `sort_order`     INT          NULL DEFAULT NULL COMMENT '列内手动排序值，越小越靠前；NULL表示未手动排序',
-  PRIMARY KEY (`pt_id`)
+  PRIMARY KEY (`pt_id`),
+  KEY `idx_pt_status` (`pt_status_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='个人任务表';
 
 -- ----------------------------------------------------------------------------

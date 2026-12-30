@@ -37,6 +37,8 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     private static final int DEFAULT_LIST_SIZE = 50;
     /** 列表最多返回条数 */
     private static final int MAX_LIST_SIZE = 100;
+    /** 批量删除截止类通知时单条 SQL 内允许拼接的任务数上限 */
+    private static final int CLEAR_BATCH_SIZE = 100;
     private static final String DATE_PATTERN = "yyyy-MM-dd HH:mm";
 
     @Autowired
@@ -198,16 +200,34 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     }
 
     /**
-     * 批量清理多个任务的截止类通知：复用单条实现的 biz_key 前缀匹配，逐条删除
+     * 批量清理多个任务的截止类通知：同一批内按 biz_key 前缀 OR 拼接，
+     * 一条 DELETE 覆盖整批任务，避免逐任务一次数据库往返
      */
     @Override
     public int clearDeadlineNotifications(Collection<String> ptIds) {
         if (ptIds == null || ptIds.isEmpty()) {
             return 0;
         }
+        List<String> ids = ptIds.stream()
+                .filter(id -> id != null && !id.isEmpty())
+                .distinct()
+                .collect(Collectors.toList());
         int deleted = 0;
-        for (String ptId : ptIds) {
-            deleted += clearDeadlineNotifications(ptId);
+        for (int i = 0; i < ids.size(); i += CLEAR_BATCH_SIZE) {
+            List<String> chunk = ids.subList(i, Math.min(i + CLEAR_BATCH_SIZE, ids.size()));
+            deleted += baseMapper.delete(Wrappers.<Notification>lambdaQuery()
+                    .and(w -> {
+                        for (int j = 0; j < chunk.size(); j++) {
+                            if (j > 0) {
+                                w.or();
+                            }
+                            String ptId = chunk.get(j);
+                            w.nested(n -> n
+                                    .likeRight(Notification::getBizKey, TYPE_DEADLINE_SOON + ":" + ptId + ":")
+                                    .or()
+                                    .likeRight(Notification::getBizKey, TYPE_OVERDUE + ":" + ptId + ":"));
+                        }
+                    }));
         }
         return deleted;
     }
