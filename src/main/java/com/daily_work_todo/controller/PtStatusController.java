@@ -44,18 +44,20 @@ public class PtStatusController {
     public boolean save(@RequestBody PtStatus ptStatus) {
         // 新增时删除状态默认为 0（未删除）
         ptStatus.setDeleteStatus(0);
-        validateHistoryNotDefault(null, ptStatus.getIsHistory(), ptStatus.getPtStatusOrder());
+        ptStatusService.validateDefaultStatusNotHistory(ptStatus, null);
         return ptStatusService.save(ptStatus);
     }
 
     /**
      * 根据主键删除任务状态（软删除：将 deleteStatus 置为 1）
+     * 删除会让下一个状态成为新建任务的默认状态，因此同样需要校验不变量
      */
     @DeleteMapping("/{id}")
     public boolean removeById(@PathVariable("id") String id) {
         if (PROTECTED_STATUS_IDS.contains(id)) {
             throw new IllegalArgumentException("系统预置状态不允许删除");
         }
+        ptStatusService.validateDefaultStatusNotHistory(null, id);
         PtStatus ptStatus = new PtStatus();
         ptStatus.setPtStatusId(id);
         ptStatus.setDeleteStatus(1);
@@ -72,43 +74,15 @@ public class PtStatusController {
         if (current == null) return false;
         // 请求未携带的字段保持原值，校验按更新后的最终状态判断
         Integer nextIsHistory = ptStatus.getIsHistory() != null ? ptStatus.getIsHistory() : current.getIsHistory();
-        Integer nextOrder = ptStatus.getPtStatusOrder() != null ? ptStatus.getPtStatusOrder() : current.getPtStatusOrder();
         // 系统预置状态允许改名称与排序，但不允许改「视为已完成」：
         // 例如把待办标记为历史，会让此后新建的任务立即带归档时间并从看板消失
         if (PROTECTED_STATUS_IDS.contains(ptStatus.getPtStatusId())
                 && !Objects.equals(nextIsHistory, current.getIsHistory())) {
             throw new IllegalArgumentException("系统预置状态的「视为已完成」不可修改");
         }
-        validateHistoryNotDefault(ptStatus.getPtStatusId(), nextIsHistory, nextOrder);
+        // 改排序同样可能把别的历史状态顶到最小，因此按变更生效后的全量状态校验不变量
+        ptStatusService.validateDefaultStatusNotHistory(ptStatus, null);
         return ptStatusService.updateById(ptStatus);
-    }
-
-    /**
-     * 排序最小的未删除状态会成为新建任务的默认状态；
-     * 若它同时开启「视为已完成」，新建任务会立即带上完成时间并被计入完成率，因此禁止这种组合
-     */
-    private void validateHistoryNotDefault(String selfId, Integer isHistory, Integer order) {
-        if (!Integer.valueOf(1).equals(isHistory)) return;
-        PtStatus minOther;
-        if (selfId == null) {
-            minOther = ptStatusService.lambdaQuery()
-                    .eq(PtStatus::getDeleteStatus, 0)
-                    .orderByAsc(PtStatus::getPtStatusOrder)
-                    .last("LIMIT 1")
-                    .one();
-        } else {
-            minOther = ptStatusService.lambdaQuery()
-                    .eq(PtStatus::getDeleteStatus, 0)
-                    .ne(PtStatus::getPtStatusId, selfId)
-                    .orderByAsc(PtStatus::getPtStatusOrder)
-                    .last("LIMIT 1")
-                    .one();
-        }
-        Integer minOrder = minOther == null ? null : minOther.getPtStatusOrder();
-        // 排序值缺失时按数据库 NULL 排最前处理，同样视为默认状态
-        if (minOrder == null || order == null || order <= minOrder) {
-            throw new IllegalArgumentException("排序最小的状态是新建任务的默认状态，不能开启「视为已完成」，请先调整排序");
-        }
     }
 
     /**

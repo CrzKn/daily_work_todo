@@ -213,6 +213,10 @@ public class DataExportImportController {
         Map<String, String> tagNameToId = importTags(importData.getTags(), result);
         Map<String, String> priorityNameToId = importPriorities(importData.getPriorities(), result);
         Map<String, String> statusNameToId = importStatuses(importData.getStatuses(), result);
+        // 导入的状态可能「排序最小且视为已完成」，会让此后新建的任务一创建即完成并从看板消失
+        if (importData.getStatuses() != null && !importData.getStatuses().isEmpty()) {
+            ptStatusService.validateDefaultStatusNotHistory(null, null);
+        }
         if (overwrite && !result.getErrors().isEmpty()) {
             throw overwriteFailure("字典表处理失败，导入未执行：" + summarizeErrors(result), null, null);
         }

@@ -29,10 +29,30 @@ async function taskCountOf(statusId) {
   return Number(result?.taskCount || 0)
 }
 
+// 排序值缺失按最前处理，与后端一致
+function orderOf(status) {
+  const value = Number(status?.ptStatusOrder)
+  return Number.isFinite(value) ? value : Number.NEGATIVE_INFINITY
+}
+
+// 默认状态取排序最小者；排序相同时取到谁不确定，因此最小那一组里只要有「视为已完成」就算冲突
+function firstHistoryInMinGroup(list) {
+  if (!list.length) return null
+  const minOrder = Math.min(...list.map(orderOf))
+  return list.find((item) => orderOf(item) === minOrder && Number(item.isHistory) === 1) || null
+}
+
 async function checkDelete(row) {
   if (PROTECTED_STATUS_IDS.includes(row.ptStatusId)) {
     return {
       block: `「${row.ptStatusName}」是系统预置状态，删除会导致归档、恢复或周期任务生成失效，因此不允许删除。`,
+    }
+  }
+  const others = (await api.list()).filter((item) => item.ptStatusId !== row.ptStatusId)
+  const first = firstHistoryInMinGroup(others)
+  if (first) {
+    return {
+      block: `删除「${row.ptStatusName}」后，「${first.ptStatusName}」会成为排序最小的状态（新建任务的默认状态），而它被标记为「视为已完成」，新建任务会一创建就被算作已完成并从看板消失。请先调整排序或关闭该状态的「视为已完成」。`,
     }
   }
   const count = await taskCountOf(row.ptStatusId)
@@ -50,16 +70,20 @@ async function checkSave(row, draft) {
       block: `「${row.ptStatusName}」是系统预置状态，修改「视为已完成」会改变新建任务的落位与归档行为，因此不允许修改。`,
     }
   }
-  // 排序最小的状态是新建任务的默认状态，开启后新任务一创建就会被当作已完成
-  if (after === 1) {
-    const order = Number(draft.ptStatusOrder)
-    const others = (await api.list()).filter((item) => item.ptStatusId !== row.ptStatusId)
-    const minOther = others.length
-      ? Math.min(...others.map((item) => Number(item.ptStatusOrder)))
-      : null
-    if (minOther === null || !Number.isFinite(order) || order <= minOther) {
+  const draftOrder = Number(draft.ptStatusOrder)
+  const orderChanged = Number.isFinite(draftOrder) && draftOrder !== orderOf(row)
+  // 排序最小的是新建任务的默认状态，开启「视为已完成」后新任务一创建就会被当作已完成
+  if (orderChanged || before !== after) {
+    const all = await api.list()
+    const effective = all.map((item) =>
+      item.ptStatusId === row.ptStatusId
+        ? { ...item, ptStatusOrder: Number.isFinite(draftOrder) ? draftOrder : item.ptStatusOrder, isHistory: after }
+        : item
+    )
+    const first = firstHistoryInMinGroup(effective)
+    if (first) {
       return {
-        block: `排序最小的状态会成为新建任务的默认状态，开启「视为已完成」会让新任务一创建就被算作已完成，并在次日自动归档。请先把排序调到大于其他状态，再开启该选项。`,
+        block: `调整后「${first.ptStatusName}」会成为排序最小的状态（新建任务的默认状态），而它被标记为「视为已完成」，新建任务会一创建就被算作已完成并从看板消失。请先把排序调到大于其他状态，或关闭该状态的「视为已完成」。`,
       }
     }
   }
