@@ -7,9 +7,11 @@ import com.daily_work_todo.dto.RestoreTaskRequest;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.Prioritys;
 import com.daily_work_todo.entity.PtStatus;
+import com.daily_work_todo.entity.Tags;
 import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PrioritysService;
 import com.daily_work_todo.service.PtStatusService;
+import com.daily_work_todo.service.TagsService;
 import com.daily_work_todo.service.NotificationService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +44,8 @@ public class PersonalTaskController {
     private static final String STATUS_ARCHIVED_ID = "status_archived";
     /** 列内手动排序的步长，留出插入空间 */
     private static final int SORT_STEP = 1000;
+    /** personal_task.tag_id 列宽上限，append 拼接需在此范围内 */
+    private static final int MAX_TAG_ID_LENGTH = 255;
 
     @Autowired
     private PersonalTaskService personalTaskService;
@@ -53,6 +57,9 @@ public class PersonalTaskController {
     private PrioritysService prioritysService;
 
     @Autowired
+    private TagsService tagsService;
+
+    @Autowired
     private NotificationService notificationService;
 
     /**
@@ -62,6 +69,10 @@ public class PersonalTaskController {
     public boolean save(@RequestBody PersonalTask personalTask) {
         // 新建任务若设置了截止日期，必须严格晚于当前时间
         validateFutureDeadline(personalTask.getDeadlineTime());
+        // 标题必填，避免产生无标题任务
+        validateTitleRequired(personalTask.getTitle());
+        // 若显式传入状态，必须存在且未删除
+        validateStatusExists(personalTask.getPtStatusId());
         // 创建时间为当前时间，新建时不设置更新时间；主键由 MyBatis-Plus ASSIGN_UUID 自动生成
         personalTask.setCreatedTme(new Date());
         // 默认状态为排序字段最小的未删除状态
@@ -101,6 +112,11 @@ public class PersonalTaskController {
     @Transactional(rollbackFor = Exception.class)
     public boolean updateById(@RequestBody PersonalTask personalTask) {
         personalTask.setUpdatedTime(new Date());
+        // 携带标题时（完整保存）不允许为空；仅传 ptId+ptStatusId 的拖拽更新不带 title，保持原值
+        if (personalTask.getTitle() != null) {
+            validateTitleRequired(personalTask.getTitle());
+        }
+        // 状态变更时再校验目标状态有效性（见下方 old 比较），兼容存量任务编辑其他字段
         String clearArchivedForId = null;
         String movedTaskId = null;
         boolean enteredHistory = false;
@@ -124,6 +140,8 @@ public class PersonalTaskController {
         }
         if (old != null && personalTask.getPtStatusId() != null) {
             if (!personalTask.getPtStatusId().equals(old.getPtStatusId())) {
+                // 仅当状态真正发生变更时才校验目标状态有效性，兼容存量任务继续编辑其他字段
+                validateStatusExists(personalTask.getPtStatusId());
                 boolean newIsHistory = isHistoryStatus(personalTask.getPtStatusId());
                 boolean oldIsHistory = old.getPtStatusId() != null && isHistoryStatus(old.getPtStatusId());
                 if (newIsHistory && !oldIsHistory) {
@@ -486,6 +504,8 @@ public class PersonalTaskController {
         String priorityId = request.getPriorityId();
         // 空字符串视为清除优先级
         if (priorityId != null && priorityId.isEmpty()) priorityId = null;
+        // 非空优先级必须存在且未删除，避免写入孤儿引用
+        validatePriorityExists(priorityId);
         return personalTaskService.lambdaUpdate()
                 .in(PersonalTask::getPtId, ids)
                 .set(PersonalTask::getPriorityId, priorityId)
@@ -518,9 +538,11 @@ public class PersonalTaskController {
         if (targetTagId.isEmpty()) {
             return false;
         }
+        // 目标标签必须存在且未删除，避免写入孤儿引用
+        validateTagExists(targetTagId);
         String mode = request.getTagMode() == null ? "replace" : request.getTagMode().trim().toLowerCase();
 
-        // 验证标签存在
+        // 非法模式归一化为 replace
         if (!"append".equals(mode) && !"remove".equals(mode) && !"replace".equals(mode)) {
             mode = "replace";
         }
@@ -566,9 +588,54 @@ public class PersonalTaskController {
                 }
             }
             // 不存在，追加到末尾
-            return (currentTagIdStr == null || currentTagIdStr.isEmpty())
+            String appended = (currentTagIdStr == null || currentTagIdStr.isEmpty())
                     ? targetTagId
                     : currentTagIdStr + "," + targetTagId;
+            // 拼接结果不得超过 tag_id 列宽：严格模式会报错，非严格模式将静默截断出半个 id
+            if (appended.length() > MAX_TAG_ID_LENGTH) {
+                throw new IllegalArgumentException("任务标签数量已达上限，无法继续追加");
+            }
+            return appended;
+        }
+    }
+
+    /** 标题必填校验，空白标题一律拒绝 */
+    private void validateTitleRequired(String title) {
+        if (title == null || title.trim().isEmpty()) {
+            throw new IllegalArgumentException("任务标题不能为空");
+        }
+    }
+
+    /** 状态必须存在且未删除 */
+    private void validateStatusExists(String statusId) {
+        if (statusId == null) {
+            return;
+        }
+        PtStatus status = ptStatusService.getById(statusId);
+        if (status == null || Integer.valueOf(1).equals(status.getDeleteStatus())) {
+            throw new IllegalArgumentException("任务状态不存在或已删除");
+        }
+    }
+
+    /** 优先级必须存在且未删除 */
+    private void validatePriorityExists(String priorityId) {
+        if (priorityId == null) {
+            return;
+        }
+        Prioritys priority = prioritysService.getById(priorityId);
+        if (priority == null || Integer.valueOf(1).equals(priority.getDeleteStatus())) {
+            throw new IllegalArgumentException("优先级不存在或已删除");
+        }
+    }
+
+    /** 标签必须存在且未删除 */
+    private void validateTagExists(String tagId) {
+        if (tagId == null) {
+            return;
+        }
+        Tags tag = tagsService.getById(tagId);
+        if (tag == null || Integer.valueOf(1).equals(tag.getDeleteStatus())) {
+            throw new IllegalArgumentException("标签不存在或已删除");
         }
     }
 

@@ -1,5 +1,6 @@
 package com.daily_work_todo.common;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -30,6 +31,18 @@ public class GlobalExceptionHandler {
     public Map<String, String> handleIllegalState(IllegalStateException e) {
         Map<String, String> result = new HashMap<>();
         result.put("message", e.getMessage());
+        return result;
+    }
+
+    /**
+     * 数据库约束冲突（字段超长、唯一键冲突、非空缺失等）：属于可预期的用户输入错误，
+     * 统一转为 400 并返回可读提示，避免以 500 无消息暴露。
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public Map<String, String> handleDataIntegrityViolation(DataIntegrityViolationException e) {
+        Map<String, String> result = new HashMap<>();
+        result.put("message", "数据保存失败：字段超长、违反唯一约束或缺少必填项");
         return result;
     }
 }
