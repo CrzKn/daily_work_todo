@@ -62,11 +62,14 @@
         <include refid="Created_Range"/>
     </select>
 
+    <!-- 只认未删除标签：仅引用已软删除标签的任务同样计入「未分类」，与状态分布口径保持一致 -->
     <select id="countUntaggedTasks" resultType="long">
         SELECT COUNT(*)
         FROM personal_task t
         WHERE NOT EXISTS (
-            SELECT 1 FROM tags g WHERE LOCATE(CONCAT(',', g.tag_id, ','), CONCAT(',', t.tag_id, ',')) &gt; 0
+            SELECT 1 FROM tags g
+            WHERE g.delete_status = 0
+              AND LOCATE(CONCAT(',', g.tag_id, ','), CONCAT(',', t.tag_id, ',')) &gt; 0
         )
         <include refid="Created_Range"/>
     </select>
@@ -114,12 +117,13 @@
         ORDER BY 1 ASC
     </select>
 
-    <!-- tag_id 为逗号分隔的多标签，用 LOCATE 完整匹配并拆开分别计数 -->
+    <!-- tag_id 为逗号分隔的多标签，用 LOCATE 完整匹配并拆开分别计数；软删除标签不参与统计 -->
     <select id="selectTagDistribution" resultMap="NameCountMap">
         SELECT g.tag_name AS stat_name, COUNT(*) AS stat_cnt
         FROM personal_task t
         JOIN tags g ON LOCATE(CONCAT(',', g.tag_id, ','), CONCAT(',', t.tag_id, ',')) &gt; 0
-        WHERE t.created_tme &gt;= #{start}
+        WHERE g.delete_status = 0
+          AND t.created_tme &gt;= #{start}
           AND t.created_tme &lt; #{endExclusive}
         GROUP BY g.tag_id, g.tag_name
         ORDER BY stat_cnt DESC, g.tag_name ASC
