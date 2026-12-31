@@ -301,9 +301,12 @@ async function reloadColumns() {
 async function loadColumn(key, page, append) {
   // 先确保列状态存在，再从响应式对象中读取代理，直接写局部变量会绕过响应式追踪
   if (!columnState[key]) {
-    columnState[key] = { records: [], total: 0, page: 0, loading: false }
+    columnState[key] = { records: [], total: 0, page: 0, loading: false, seq: 0 }
   }
   const state = columnState[key]
+  // 请求代号：只有最后一次发起的请求才允许回写列状态，避免筛选切换后旧响应覆盖或追加脏数据
+  const seq = (state.seq || 0) + 1
+  state.seq = seq
   state.loading = true
   try {
     const params = {
@@ -317,14 +320,19 @@ async function loadColumn(key, page, append) {
     if (key === UNCATEGORIZED_KEY) params.uncategorized = true
     else params.ptStatusId = key
     const result = await taskApi.page(params)
+    // 已被更新的请求取代，丢弃本次结果（含 total/page，避免后续「加载更多」跳页）
+    if (state.seq !== seq) return
     const records = result.records || []
     state.records = append ? [...state.records, ...records] : records
     state.total = result.total || 0
     state.page = page
   } catch (e) {
+    // 过期请求的失败不再提示，避免干扰当前筛选的结果
+    if (state.seq !== seq) return
     showMessage(`加载失败：${e.message}`)
   } finally {
-    state.loading = false
+    // 仅最新请求负责结束 loading，防止旧请求提前解除禁用态
+    if (state.seq === seq) state.loading = false
   }
 }
 
@@ -749,11 +757,14 @@ async function moveTaskToColumn(taskId, column) {
   }
 }
 
-// 列内手动排序：先本地重排，再按列内当前顺序提交排序值，失败时回滚为服务端顺序
+// 列内手动排序：先本地重排，再按列内当前顺序提交排序值，失败时回滚为拖拽前快照（保留已加载分页）
 async function reorderColumnTask(column, taskId, targetTaskId, after) {
   const state = columnState[column.key]
   if (!state || taskId === targetTaskId) return
-  const records = [...(state.records || [])]
+  // 拖拽前快照与其请求代号：失败回滚到该快照，避免重新拉第 1 页丢掉已加载的分页
+  const snapshot = state.records || []
+  const seqAtStart = state.seq || 0
+  const records = [...snapshot]
   const fromIndex = records.findIndex((item) => item.ptId === taskId)
   if (fromIndex < 0) return
   const [moved] = records.splice(fromIndex, 1)
@@ -773,7 +784,8 @@ async function reorderColumnTask(column, taskId, targetTaskId, after) {
     showMessage('已调整列内顺序')
   } catch (e) {
     showMessage(`排序失败：${e.message}`)
-    await loadColumn(column.key, 1, false)
+    // 期间若已有新的加载请求（改筛选、翻页）刷新过该列，则服务端数据优先，不再覆盖
+    if ((state.seq || 0) === seqAtStart) state.records = snapshot
   }
 }
 
