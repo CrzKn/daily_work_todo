@@ -52,8 +52,8 @@ public class PeriodicTaskController {
         if (!periodicTaskService.save(rule)) {
             throw new IllegalStateException("周期任务规则保存失败，请稍后重试");
         }
-        // 当天符合规则时立即生成
-        periodicTaskService.generateDueTasks();
+        // 仅补生成本次新建的规则：单条规则写入不触发全库扫描，避免页面等待随规则总数增长
+        periodicTaskService.generatePending(rule.getPeriodicTaskId());
         return true;
     }
 
@@ -71,6 +71,10 @@ public class PeriodicTaskController {
         if (existing == null || existing.getDeleteStatus() == null || existing.getDeleteStatus() != 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
         }
+        // 旧失败期已不属于新周期定义时清空失败标记，避免 retry 去重试旧计划日期、补生成起点被回退到旧失败日；
+        // 若该日期在新定义下仍是到期日则保留，让随后的补生成把它补上，避免失败期被静默丢弃
+        LocalDate failDate = existing.getLastFailDate();
+        LocalDate lastFailDate = failDate != null && !periodicTaskService.isDueDate(rule, failDate) ? null : failDate;
         boolean ok = periodicTaskService.lambdaUpdate()
                 .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
                 .set(PeriodicTask::getTitle, rule.getTitle())
@@ -82,12 +86,14 @@ public class PeriodicTaskController {
                 .set(PeriodicTask::getMonthlyDay, rule.getMonthlyDay())
                 .set(PeriodicTask::getCronExpression, rule.getCronExpression())
                 .set(PeriodicTask::getStartDate, rule.getStartDate())
+                .set(PeriodicTask::getLastFailDate, lastFailDate)
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
         if (!ok) {
             throw new IllegalStateException("周期任务规则更新失败：规则可能已被并发修改，请刷新后重试");
         }
-        periodicTaskService.generateDueTasks();
+        // 仅补生成本次修改的规则：新周期定义下新增的到期日由该规则自身补齐
+        periodicTaskService.generatePending(rule.getPeriodicTaskId());
         return true;
     }
 
@@ -150,7 +156,8 @@ public class PeriodicTaskController {
             throw new IllegalStateException("修改周期任务规则启停状态失败：规则可能已被并发修改，请刷新后重试");
         }
         if (enable == 1) {
-            periodicTaskService.generateDueTasks();
+            // 仅补齐本规则停用期间错过的期数，不扫描其它规则
+            periodicTaskService.generatePending(id);
         }
         return true;
     }

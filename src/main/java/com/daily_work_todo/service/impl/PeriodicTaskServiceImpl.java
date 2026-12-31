@@ -150,6 +150,20 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
     }
 
     /**
+     * 日期是否落在该规则的到期日上：不早于开始日期，且从该日期起第一个到期日就是它本身
+     */
+    @Override
+    public boolean isDueDate(PeriodicTask rule, LocalDate date) {
+        if (rule == null || date == null || rule.getCycleType() == null) {
+            return false;
+        }
+        if (rule.getStartDate() != null && date.isBefore(rule.getStartDate())) {
+            return false;
+        }
+        return date.equals(nextOnOrAfter(rule, date));
+    }
+
+    /**
      * 生成规则在 [起点, 今天] 区间内的所有待生成日期
      */
     private int generatePending(PeriodicTask rule, LocalDate today) {
@@ -202,8 +216,9 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
                 from = lastFail;
             }
         } else if (lastGenerated != null) {
-            // 已生成过的期数不再重复生成
-            LocalDate afterLast = nextAfter(rule, lastGenerated);
+            // 已生成过的期数不再重复生成；按当前周期定义找「游标之后的下一个到期日」，
+            // 而非游标 + 1 个周期——修改周期类型后游标仍是旧周期的日期，直接加周期会漏掉一期
+            LocalDate afterLast = nextOnOrAfter(rule, lastGenerated.plusDays(1));
             if (afterLast != null && afterLast.isAfter(from)) {
                 from = afterLast;
             }
@@ -543,7 +558,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         }
         LocalDate lastGenerated = rule.getLastGenerateDate();
         if (lastGenerated != null && !candidate.isAfter(lastGenerated)) {
-            candidate = nextAfter(rule, lastGenerated);
+            candidate = nextOnOrAfter(rule, lastGenerated.plusDays(1));
         }
         return candidate;
     }

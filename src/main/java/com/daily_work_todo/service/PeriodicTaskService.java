@@ -39,6 +39,11 @@ public interface PeriodicTaskService extends IService<PeriodicTask> {
     void fillPlanInfo(PeriodicTask rule);
 
     /**
+     * 判断指定日期是否为该规则（按传入的周期定义）的到期日，且不早于开始日期
+     */
+    boolean isDueDate(PeriodicTask rule, LocalDate date);
+
+    /**
      * 历史缺口追溯：返回规则在 [from, to] 内应生成、但台账无成功记录的到期日期。
      * 仅追溯台账已开始记录的区间（早于台账首条记录的期不参与），避免把台账启用前的历史期误判为缺口。
      *
