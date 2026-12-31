@@ -7,6 +7,8 @@ import com.daily_work_todo.entity.PeriodicTask;
 import com.daily_work_todo.service.PeriodicTaskService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -37,9 +39,7 @@ public class PeriodicTaskController {
     @PostMapping
     public boolean save(@RequestBody PeriodicTask rule) {
         normalize(rule);
-        if (!valid(rule)) {
-            return false;
-        }
+        validateOrThrow(rule);
         Date now = new Date();
         rule.setPeriodicTaskId(UUID.randomUUID().toString().replace("-", ""));
         rule.setEnableStatus(1);
@@ -49,12 +49,12 @@ public class PeriodicTaskController {
         rule.setLastFailDate(null);
         rule.setCreatedTime(now);
         rule.setUpdatedTime(now);
-        boolean ok = periodicTaskService.save(rule);
-        if (ok) {
-            // 当天符合规则时立即生成
-            periodicTaskService.generateDueTasks();
+        if (!periodicTaskService.save(rule)) {
+            throw new IllegalStateException("周期任务规则保存失败，请稍后重试");
         }
-        return ok;
+        // 当天符合规则时立即生成
+        periodicTaskService.generateDueTasks();
+        return true;
     }
 
     /**
@@ -62,13 +62,14 @@ public class PeriodicTaskController {
      */
     @PutMapping
     public boolean updateById(@RequestBody PeriodicTask rule) {
-        normalize(rule);
-        if (rule.getPeriodicTaskId() == null || !valid(rule)) {
-            return false;
+        if (rule.getPeriodicTaskId() == null || rule.getPeriodicTaskId().isBlank()) {
+            throw new IllegalArgumentException("缺少周期任务规则 ID");
         }
+        normalize(rule);
+        validateOrThrow(rule);
         PeriodicTask existing = periodicTaskService.getById(rule.getPeriodicTaskId());
         if (existing == null || existing.getDeleteStatus() == null || existing.getDeleteStatus() != 0) {
-            return false;
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
         }
         boolean ok = periodicTaskService.lambdaUpdate()
                 .eq(PeriodicTask::getPeriodicTaskId, rule.getPeriodicTaskId())
@@ -83,10 +84,11 @@ public class PeriodicTaskController {
                 .set(PeriodicTask::getStartDate, rule.getStartDate())
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
-        if (ok) {
-            periodicTaskService.generateDueTasks();
+        if (!ok) {
+            throw new IllegalStateException("周期任务规则更新失败：规则可能已被并发修改，请刷新后重试");
         }
-        return ok;
+        periodicTaskService.generateDueTasks();
+        return true;
     }
 
     /**
@@ -94,11 +96,19 @@ public class PeriodicTaskController {
      */
     @DeleteMapping("/{id}")
     public boolean removeById(@PathVariable("id") String id) {
-        return periodicTaskService.lambdaUpdate()
+        PeriodicTask existing = periodicTaskService.getById(id);
+        if (existing == null || existing.getDeleteStatus() == null || existing.getDeleteStatus() != 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
+        }
+        boolean ok = periodicTaskService.lambdaUpdate()
                 .eq(PeriodicTask::getPeriodicTaskId, id)
                 .set(PeriodicTask::getDeleteStatus, 1)
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
+        if (!ok) {
+            throw new IllegalStateException("删除周期任务规则失败：规则可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -107,9 +117,10 @@ public class PeriodicTaskController {
     @GetMapping("/{id}")
     public PeriodicTask getById(@PathVariable("id") String id) {
         PeriodicTask rule = periodicTaskService.getById(id);
-        if (rule != null) {
-            periodicTaskService.fillPlanInfo(rule);
+        if (rule == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
         }
+        periodicTaskService.fillPlanInfo(rule);
         return rule;
     }
 
@@ -126,15 +137,22 @@ public class PeriodicTaskController {
      */
     @PutMapping("/{id}/enable/{enable}")
     public boolean setEnable(@PathVariable("id") String id, @PathVariable("enable") int enable) {
+        PeriodicTask existing = periodicTaskService.getById(id);
+        if (existing == null || existing.getDeleteStatus() == null || existing.getDeleteStatus() != 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
+        }
         boolean ok = periodicTaskService.lambdaUpdate()
                 .eq(PeriodicTask::getPeriodicTaskId, id)
                 .set(PeriodicTask::getEnableStatus, enable == 1 ? 1 : 0)
                 .set(PeriodicTask::getUpdatedTime, new Date())
                 .update();
-        if (ok && enable == 1) {
+        if (!ok) {
+            throw new IllegalStateException("修改周期任务规则启停状态失败：规则可能已被并发修改，请刷新后重试");
+        }
+        if (enable == 1) {
             periodicTaskService.generateDueTasks();
         }
-        return ok;
+        return true;
     }
 
     /**
@@ -142,7 +160,14 @@ public class PeriodicTaskController {
      */
     @PostMapping("/{id}/retry")
     public boolean retry(@PathVariable("id") String id) {
-        return periodicTaskService.retry(id);
+        PeriodicTask existing = periodicTaskService.getById(id);
+        if (existing == null || existing.getDeleteStatus() == null || existing.getDeleteStatus() != 0) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "周期任务规则不存在或已被删除");
+        }
+        if (!periodicTaskService.retry(id)) {
+            throw new IllegalStateException("重试失败：规则可能已停用，或本期任务仍未生成成功，请查看后端日志后再次重试");
+        }
+        return true;
     }
 
     /**
@@ -196,28 +221,30 @@ public class PeriodicTaskController {
         }
     }
 
-    private boolean valid(PeriodicTask rule) {
+    /**
+     * 逐项校验并抛出带具体原因的异常（统一错误协议：成功返回 true，失败抛 4xx）
+     */
+    private void validateOrThrow(PeriodicTask rule) {
         if (rule.getTitle() == null || rule.getTitle().isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("周期任务标题不能为空");
         }
         if (rule.getStartDate() == null) {
-            return false;
+            throw new IllegalArgumentException("周期任务起始日期不能为空");
         }
-        if (!CYCLE_TYPES.contains(rule.getCycleType())) {
-            return false;
+        if (rule.getCycleType() == null || !CYCLE_TYPES.contains(rule.getCycleType())) {
+            throw new IllegalArgumentException("周期类型不合法，仅支持 DAILY / WEEKLY / MONTHLY / CRON");
         }
         if (CYCLE_WEEKLY.equals(rule.getCycleType())
                 && (rule.getWeeklyDay() == null || rule.getWeeklyDay() < 1 || rule.getWeeklyDay() > 7)) {
-            return false;
+            throw new IllegalArgumentException("每周执行日必须在 1-7 之间");
         }
         if (CYCLE_MONTHLY.equals(rule.getCycleType())
                 && (rule.getMonthlyDay() == null || rule.getMonthlyDay() < 1 || rule.getMonthlyDay() > 31)) {
-            return false;
+            throw new IllegalArgumentException("每月执行日必须在 1-31 之间");
         }
         if (CYCLE_CRON.equals(rule.getCycleType())
                 && CronExpressionUtils.parse(rule.getCronExpression()) == null) {
-            return false;
+            throw new IllegalArgumentException("cron 表达式无效");
         }
-        return true;
     }
 }

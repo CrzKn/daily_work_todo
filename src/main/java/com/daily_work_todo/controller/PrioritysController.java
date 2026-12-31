@@ -5,7 +5,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.daily_work_todo.entity.Prioritys;
 import com.daily_work_todo.service.PrioritysService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -37,10 +39,16 @@ public class PrioritysController {
      */
     @DeleteMapping("/{id}")
     public boolean removeById(@PathVariable("id") String id) {
+        if (prioritysService.getById(id) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "优先级不存在或已被删除");
+        }
         Prioritys prioritys = new Prioritys();
         prioritys.setPriorityId(id);
         prioritys.setDeleteStatus(1);
-        return prioritysService.updateById(prioritys);
+        if (!prioritysService.updateById(prioritys)) {
+            throw new IllegalStateException("删除优先级失败：优先级可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -48,7 +56,16 @@ public class PrioritysController {
      */
     @PutMapping
     public boolean updateById(@RequestBody Prioritys prioritys) {
-        return prioritysService.updateById(prioritys);
+        if (prioritys.getPriorityId() == null) {
+            throw new IllegalArgumentException("缺少优先级 ID");
+        }
+        if (prioritysService.getById(prioritys.getPriorityId()) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "优先级不存在或已被删除");
+        }
+        if (!prioritysService.updateById(prioritys)) {
+            throw new IllegalStateException("更新优先级失败：优先级可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -56,7 +73,11 @@ public class PrioritysController {
      */
     @GetMapping("/{id}")
     public Prioritys getById(@PathVariable("id") String id) {
-        return prioritysService.getById(id);
+        Prioritys prioritys = prioritysService.getById(id);
+        if (prioritys == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "优先级不存在或已被删除");
+        }
+        return prioritys;
     }
 
     /**

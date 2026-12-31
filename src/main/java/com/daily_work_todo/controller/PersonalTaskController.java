@@ -101,10 +101,16 @@ public class PersonalTaskController {
     @DeleteMapping("/{id}")
     @Transactional(rollbackFor = Exception.class)
     public boolean removeById(@PathVariable("id") String id) {
+        if (personalTaskService.getById(id) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已被删除");
+        }
         boolean removed = personalTaskService.removeById(id);
+        if (!removed) {
+            throw new IllegalStateException("删除任务失败：任务可能已被并发删除，请刷新后重试");
+        }
         // 任务物理删除后其截止类提醒必然失效，删除避免脏未读通知残留
         notificationService.clearDeadlineNotifications(id);
-        return removed;
+        return true;
     }
 
     /**
@@ -162,8 +168,8 @@ public class PersonalTaskController {
             }
         }
         if (!personalTaskService.updateById(personalTask)) {
-            // 首步更新未命中任何行，尚未产生中间态，直接返回失败
-            return false;
+            // 首步更新未命中任何行：任务不存在或已删除，此时尚未产生中间态
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务不存在或已被删除");
         }
         // 以下步骤与首步更新处于同一事务：任一步失败即抛异常整体回滚，避免留下半新半旧的数据
         if (clearArchivedForId != null) {
@@ -205,7 +211,7 @@ public class PersonalTaskController {
     public boolean sortWithinColumn(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtStatusId() == null
                 || request.getPtIds() == null || request.getPtIds().isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("缺少目标状态或待排序任务列表");
         }
         String statusId = request.getPtStatusId();
         List<String> ids = request.getPtIds().stream()
@@ -215,7 +221,7 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要排序的任务");
         }
         rewriteColumnSort(statusId, ids);
         return true;
@@ -338,14 +344,14 @@ public class PersonalTaskController {
     public boolean restore(@RequestBody RestoreTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getPtStatusId() == null) {
-            return false;
+            throw new IllegalArgumentException("请选择要恢复的任务与目标状态");
         }
         PtStatus target = ptStatusService.getById(request.getPtStatusId());
         if (target == null || Integer.valueOf(1).equals(target.getDeleteStatus())) {
-            return false;
+            throw new IllegalArgumentException("目标状态不存在或已删除");
         }
         if (Integer.valueOf(1).equals(target.getIsHistory()) || STATUS_ARCHIVED_ID.equals(target.getPtStatusId())) {
-            return false;
+            throw new IllegalArgumentException("目标状态不能是历史或归档状态");
         }
         List<String> ids = request.getPtIds().stream()
                 .filter(Objects::nonNull)
@@ -354,7 +360,7 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要恢复的任务");
         }
         // 先筛出真正处于已归档状态的任务，用于恢复后的跨列归位
         List<String> archivedIds = personalTaskService.lambdaQuery()
@@ -365,7 +371,7 @@ public class PersonalTaskController {
                 .map(PersonalTask::getPtId)
                 .collect(Collectors.toList());
         if (archivedIds.isEmpty()) {
-            return false;
+            throw new IllegalStateException("选中任务已不处于已归档状态，请刷新后重试");
         }
         boolean restored = personalTaskService.lambdaUpdate()
                 .in(PersonalTask::getPtId, archivedIds)
@@ -376,7 +382,7 @@ public class PersonalTaskController {
                 .set(PersonalTask::getUpdatedTime, new Date())
                 .update();
         if (!restored) {
-            return false;
+            throw new IllegalStateException("恢复任务失败：任务状态可能已被并发修改，请刷新后重试");
         }
         // 恢复到不同列时按目标列归位规则处理排序值，避免旧列 sort_order 带入新列
         List<String> movedIds = personalTaskService.lambdaQuery()
@@ -399,7 +405,7 @@ public class PersonalTaskController {
     @Transactional(rollbackFor = Exception.class)
     public boolean batchDelete(@RequestBody List<String> ptIds) {
         if (ptIds == null || ptIds.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要删除的任务");
         }
         List<String> ids = ptIds.stream()
                 .filter(Objects::nonNull)
@@ -408,12 +414,15 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要删除的任务");
         }
         boolean removed = personalTaskService.removeByIds(ids);
+        if (!removed) {
+            throw new IllegalStateException("批量删除失败：任务可能已被并发删除，请刷新后重试");
+        }
         // 批量删除后同步回收这些任务的截止类提醒
         notificationService.clearDeadlineNotifications(ids);
-        return removed;
+        return true;
     }
 
     /**
@@ -425,7 +434,7 @@ public class PersonalTaskController {
     public boolean batchUpdateStatus(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getPtStatusId() == null) {
-            return false;
+            throw new IllegalArgumentException("请选择要修改的任务与目标状态");
         }
         PtStatus target = ptStatusService.getById(request.getPtStatusId());
         if (target == null || Integer.valueOf(1).equals(target.getDeleteStatus())) {
@@ -442,7 +451,7 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要修改的任务");
         }
         // 逐任务处理：需要根据旧状态决定归档时间的处理方式
         List<PersonalTask> tasks = personalTaskService.listByIds(ids);
@@ -494,7 +503,7 @@ public class PersonalTaskController {
     @PutMapping("/batch/priority")
     public boolean batchUpdatePriority(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要修改的任务");
         }
         List<String> ids = request.getPtIds().stream()
                 .filter(Objects::nonNull)
@@ -503,18 +512,22 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要修改的任务");
         }
         String priorityId = request.getPriorityId();
         // 空字符串视为清除优先级
         if (priorityId != null && priorityId.isEmpty()) priorityId = null;
         // 非空优先级必须存在且未删除，避免写入孤儿引用
         validatePriorityExists(priorityId);
-        return personalTaskService.lambdaUpdate()
+        boolean updated = personalTaskService.lambdaUpdate()
                 .in(PersonalTask::getPtId, ids)
                 .set(PersonalTask::getPriorityId, priorityId)
                 .set(PersonalTask::getUpdatedTime, new Date())
                 .update();
+        if (!updated) {
+            throw new IllegalStateException("批量修改优先级失败：任务可能已被删除，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -527,7 +540,7 @@ public class PersonalTaskController {
     public boolean batchUpdateTag(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()
                 || request.getTagId() == null) {
-            return false;
+            throw new IllegalArgumentException("请选择任务与目标标签");
         }
         List<String> ids = request.getPtIds().stream()
                 .filter(Objects::nonNull)
@@ -536,11 +549,11 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要修改标签的任务");
         }
         String targetTagId = request.getTagId().trim();
         if (targetTagId.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("目标标签不能为空");
         }
         // 目标标签必须存在且未删除，避免写入孤儿引用
         validateTagExists(targetTagId);
@@ -649,7 +662,7 @@ public class PersonalTaskController {
     @PutMapping("/batch/tag/clear")
     public boolean batchClearTag(@RequestBody BatchTaskRequest request) {
         if (request == null || request.getPtIds() == null || request.getPtIds().isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要清空标签的任务");
         }
         List<String> ids = request.getPtIds().stream()
                 .filter(Objects::nonNull)
@@ -658,13 +671,17 @@ public class PersonalTaskController {
                 .distinct()
                 .collect(Collectors.toList());
         if (ids.isEmpty()) {
-            return false;
+            throw new IllegalArgumentException("请选择要清空标签的任务");
         }
-        return personalTaskService.lambdaUpdate()
+        boolean updated = personalTaskService.lambdaUpdate()
                 .in(PersonalTask::getPtId, ids)
                 .set(PersonalTask::getTagId, null)
                 .set(PersonalTask::getUpdatedTime, new Date())
                 .update();
+        if (!updated) {
+            throw new IllegalStateException("批量清空标签失败：任务可能已被删除，请刷新后重试");
+        }
+        return true;
     }
 
     private boolean isHistoryStatus(String statusId) {
@@ -688,9 +705,6 @@ public class PersonalTaskController {
         }
     }
 
-    /**
-     * 根据主键查询个人任务
-     */
     /**
      * 按 id 查询任务详情：任务不存在或已删除时返回 404 + 可读提示，
      * 避免以 200 空响应体返回导致前端 JSON 解析失败

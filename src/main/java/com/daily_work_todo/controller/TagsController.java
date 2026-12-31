@@ -6,7 +6,9 @@ import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.entity.Tags;
 import com.daily_work_todo.service.TagsService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -38,10 +40,16 @@ public class TagsController {
      */
     @DeleteMapping("/{id}")
     public boolean removeById(@PathVariable("id") String id) {
+        if (tagsService.getById(id) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "标签不存在或已被删除");
+        }
         Tags tags = new Tags();
         tags.setTagId(id);
         tags.setDeleteStatus(1);
-        return tagsService.updateById(tags);
+        if (!tagsService.updateById(tags)) {
+            throw new IllegalStateException("删除标签失败：标签可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -49,7 +57,16 @@ public class TagsController {
      */
     @PutMapping
     public boolean updateById(@RequestBody Tags tags) {
-        return tagsService.updateById(tags);
+        if (tags.getTagId() == null) {
+            throw new IllegalArgumentException("缺少标签 ID");
+        }
+        if (tagsService.getById(tags.getTagId()) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "标签不存在或已被删除");
+        }
+        if (!tagsService.updateById(tags)) {
+            throw new IllegalStateException("更新标签失败：标签可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -57,7 +74,11 @@ public class TagsController {
      */
     @GetMapping("/{id}")
     public Tags getById(@PathVariable("id") String id) {
-        return tagsService.getById(id);
+        Tags tags = tagsService.getById(id);
+        if (tags == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "标签不存在或已被删除");
+        }
+        return tags;
     }
 
     /**

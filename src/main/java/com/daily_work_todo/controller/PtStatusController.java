@@ -7,7 +7,9 @@ import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PtStatusService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
@@ -57,11 +59,17 @@ public class PtStatusController {
         if (PROTECTED_STATUS_IDS.contains(id)) {
             throw new IllegalArgumentException("系统预置状态不允许删除");
         }
+        if (ptStatusService.getById(id) == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
+        }
         ptStatusService.validateDefaultStatusNotHistory(null, id);
         PtStatus ptStatus = new PtStatus();
         ptStatus.setPtStatusId(id);
         ptStatus.setDeleteStatus(1);
-        return ptStatusService.updateById(ptStatus);
+        if (!ptStatusService.updateById(ptStatus)) {
+            throw new IllegalStateException("删除任务状态失败：状态可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -69,9 +77,13 @@ public class PtStatusController {
      */
     @PutMapping
     public boolean updateById(@RequestBody PtStatus ptStatus) {
-        if (ptStatus.getPtStatusId() == null) return false;
+        if (ptStatus.getPtStatusId() == null) {
+            throw new IllegalArgumentException("缺少任务状态 ID");
+        }
         PtStatus current = ptStatusService.getById(ptStatus.getPtStatusId());
-        if (current == null) return false;
+        if (current == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
+        }
         // 请求未携带的字段保持原值，校验按更新后的最终状态判断
         Integer nextIsHistory = ptStatus.getIsHistory() != null ? ptStatus.getIsHistory() : current.getIsHistory();
         // 系统预置状态允许改名称与排序，但不允许改「视为已完成」：
@@ -82,7 +94,10 @@ public class PtStatusController {
         }
         // 改排序同样可能把别的历史状态顶到最小，因此按变更生效后的全量状态校验不变量
         ptStatusService.validateDefaultStatusNotHistory(ptStatus, null);
-        return ptStatusService.updateById(ptStatus);
+        if (!ptStatusService.updateById(ptStatus)) {
+            throw new IllegalStateException("更新任务状态失败：状态可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -90,7 +105,11 @@ public class PtStatusController {
      */
     @GetMapping("/{id}")
     public PtStatus getById(@PathVariable("id") String id) {
-        return ptStatusService.getById(id);
+        PtStatus ptStatus = ptStatusService.getById(id);
+        if (ptStatus == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
+        }
+        return ptStatus;
     }
 
     /**
