@@ -113,22 +113,41 @@ public class StatsServiceImpl implements StatsService {
     }
 
     /**
-     * 周期规则生成成功率：最近一次生成晚于（或等于）最近一次失败即视为成功
+     * 周期规则最近生成成功率：仅统计启用规则，且只计入已有生成记录（至少成功或失败过一期）的规则；
+     * 停用规则永不参与生成、新建或未到生成时点的规则尚无结果，二者都不计入分母，避免系统性拉低成功率。
      */
     private StatsOverview.PeriodicStat buildPeriodicStat() {
         List<PeriodicTask> rules = periodicTaskService.lambdaQuery()
                 .eq(PeriodicTask::getDeleteStatus, 0)
+                .eq(PeriodicTask::getEnableStatus, 1)
                 .list();
-        long success = rules.stream()
-                .filter(rule -> rule.getLastGenerateDate() != null)
-                .filter(rule -> rule.getLastFailDate() == null
-                        || !rule.getLastFailDate().isAfter(rule.getLastGenerateDate()))
-                .count();
+        long attempted = 0;
+        long success = 0;
+        for (PeriodicTask rule : rules) {
+            // 从未尝试生成（刚创建未到生成时点、开始日期在未来）的规则不参与成功率计算
+            if (rule.getLastGenerateDate() == null && rule.getLastFailDate() == null) {
+                continue;
+            }
+            attempted++;
+            if (isLatestGenerateSuccess(rule)) {
+                success++;
+            }
+        }
         StatsOverview.PeriodicStat stat = new StatsOverview.PeriodicStat();
-        stat.setTotal(rules.size());
+        stat.setTotal(attempted);
         stat.setSuccess(success);
-        stat.setSuccessRate(percent(success, rules.size()));
+        stat.setPending(rules.size() - attempted);
+        stat.setSuccessRate(percent(success, attempted));
         return stat;
+    }
+
+    /**
+     * 最近一次生成是否成功：有成功记录，且没有晚于它的失败记录
+     */
+    private boolean isLatestGenerateSuccess(PeriodicTask rule) {
+        LocalDate generated = rule.getLastGenerateDate();
+        LocalDate failed = rule.getLastFailDate();
+        return generated != null && (failed == null || !failed.isAfter(generated));
     }
 
     private StatsNameCount nameCount(String name, long value) {

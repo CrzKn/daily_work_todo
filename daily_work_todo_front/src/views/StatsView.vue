@@ -301,7 +301,10 @@ onMounted(load)
     </div>
 
     <div class="panel">
-      <div class="panel-title">周期规则生成成功率</div>
+      <div class="panel-title">
+        周期规则最近生成成功率
+        <span class="title-hint">（按每条启用规则最近一次生成结果统计，不受上方时间范围影响）</span>
+      </div>
       <div class="periodic-row">
         <div class="periodic-rate">{{ percentText(periodic?.successRate) }}</div>
         <div class="periodic-detail">
@@ -309,7 +312,10 @@ onMounted(load)
             <div class="progress-bar" :style="{ width: periodicWidth }"></div>
           </div>
           <div class="periodic-text">
-            成功 {{ periodic?.success ?? 0 }} / 共 {{ periodic?.total ?? 0 }} 条启用规则
+            成功 {{ periodic?.success ?? 0 }} / 共 {{ periodic?.total ?? 0 }} 条已生成过的启用规则
+            <span v-if="periodic?.pending" class="periodic-hint">
+              （另有 {{ periodic.pending }} 条启用规则尚未到生成时点，未计入）
+            </span>
           </div>
         </div>
       </div>
@@ -519,6 +525,10 @@ onMounted(load)
 .periodic-text {
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.periodic-hint {
+  color: var(--text-faint);
 }
 
 @media (max-width: 1100px) {

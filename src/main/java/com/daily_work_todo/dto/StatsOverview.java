@@ -60,13 +60,16 @@ public class StatsOverview {
     @Data
     public static class PeriodicStat {
 
-        /** 未删除的周期规则总数 */
+        /** 参与统计的启用规则数（至少有一次生成记录） */
         private long total;
 
         /** 最近一次生成成功的规则数 */
         private long success;
 
-        /** 成功率百分比，保留 1 位小数；规则总数为 0 时为 null */
+        /** 成功率百分比，保留 1 位小数；参与统计规则数为 0 时为 null */
         private Double successRate;
+
+        /** 启用但尚无生成记录（新建或未到生成时点）的规则数，不参与成功率计算 */
+        private long pending;
     }
 }
