@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { dateStr, todayParts, zoneParts, zoneTime } from '../utils/time'
 
 const props = defineProps({
   modelValue: { type: String, default: '' },
@@ -34,9 +35,10 @@ function pad(n) {
   return String(n).padStart(2, '0')
 }
 
+// 面板默认定位到业务时区的当月，避免非东八区机器上跨日/跨月错位
 function currentView() {
-  const now = new Date()
-  return { year: now.getFullYear(), month: now.getMonth() }
+  const parts = todayParts()
+  return { year: parts.year, month: parts.month - 1 }
 }
 
 // 解析外部值：日期取年月日，日期时间额外取时分
@@ -167,27 +169,22 @@ function toggle() {
 
 // 快捷时间：只保留可选（晚于当前时刻）的项，今天 18:00 已过则不显示
 const quickTimes = computed(() => {
-  const base = new Date(nowTs.value)
-  const today18 = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 18, 0, 0, 0)
-  const tomorrow9 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0)
-  const daysToNextMon = (8 - base.getDay()) % 7 || 7
-  const nextMon9 = new Date(base.getFullYear(), base.getMonth(), base.getDate() + daysToNextMon, 9, 0, 0, 0)
+  const base = zoneParts(nowTs.value)
+  const weekday = new Date(Date.UTC(base.year, base.month - 1, base.day)).getUTCDay()
+  const daysToNextMon = (8 - weekday) % 7 || 7
   return [
-    { label: '今天 18:00', value: today18 },
-    { label: '明天 09:00', value: tomorrow9 },
-    { label: '下周一 09:00', value: nextMon9 },
-  ].filter((item) => item.value.getTime() > nowTs.value)
+    { label: '今天 18:00', value: zoneTime(base.year, base.month, base.day, 18, 0) },
+    { label: '明天 09:00', value: zoneTime(base.year, base.month, base.day + 1, 9, 0) },
+    { label: '下周一 09:00', value: zoneTime(base.year, base.month, base.day + daysToNextMon, 9, 0) },
+  ].filter((item) => item.value > nowTs.value)
 })
 
 function selectQuick(item) {
-  const date = item.value
-  hour.value = date.getHours()
-  minute.value = date.getMinutes()
-  view.value = { year: date.getFullYear(), month: date.getMonth() }
-  emit(
-    'update:modelValue',
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`,
-  )
+  const parts = zoneParts(item.value)
+  hour.value = parts.hour
+  minute.value = parts.minute
+  view.value = { year: parts.year, month: parts.month - 1 }
+  emit('update:modelValue', `${dateStr(parts)}T${pad(parts.hour)}:${pad(parts.minute)}`)
   mode.value = 'day'
   open.value = false
 }
@@ -211,26 +208,26 @@ function formatDay(day) {
 // 已选日期是否为今天；未选日期时按今天估算，用于过滤不能选的时分
 function isTodaySelected() {
   const value = parsed.value
-  const now = new Date(nowTs.value)
+  const now = zoneParts(nowTs.value)
   if (!value) return true
-  return value.year === now.getFullYear() && value.month === now.getMonth() && value.day === now.getDate()
+  return value.year === now.year && value.month === now.month - 1 && value.day === now.day
 }
 
 // 小时下拉：当天时只列出晚于当前小时（当前分钟已 59 则当前小时也不列）
 const availableHours = computed(() => {
   if (!isTodaySelected()) return HOURS
-  const now = new Date(nowTs.value)
-  return HOURS.filter((h) => h > now.getHours() || (h === now.getHours() && now.getMinutes() < 59))
+  const now = zoneParts(nowTs.value)
+  return HOURS.filter((h) => h > now.hour || (h === now.hour && now.minute < 59))
 })
 
 // 分钟下拉：当天且落在当前小时时，只列出晚于当前分钟的选项
 const availableMinutes = computed(() => {
   if (!isTodaySelected()) return MINUTES
-  const now = new Date(nowTs.value)
-  const h = hour.value ?? now.getHours()
-  if (h > now.getHours()) return MINUTES
-  if (h < now.getHours()) return []
-  return MINUTES.filter((m) => m > now.getMinutes())
+  const now = zoneParts(nowTs.value)
+  const h = hour.value ?? now.hour
+  if (h > now.hour) return MINUTES
+  if (h < now.hour) return []
+  return MINUTES.filter((m) => m > now.minute)
 })
 
 function isDisabled(day) {
@@ -251,7 +248,7 @@ function selectDay(day) {
   if (props.type === 'datetime' && (hour.value !== null || minute.value !== null)) {
     const h = hour.value ?? 0
     const m = minute.value ?? 0
-    if (new Date(view.value.year, view.value.month, day, h, m).getTime() <= nowTs.value) {
+    if (zoneTime(view.value.year, view.value.month + 1, day, h, m) <= nowTs.value) {
       hour.value = null
       minute.value = null
     }
@@ -267,12 +264,12 @@ function confirm() {
 
 function onTimeChange() {
   nowTs.value = Date.now()
-  const now = new Date(nowTs.value)
+  const now = zoneParts(nowTs.value)
   // 时分只在用户选择后生效；缺失的另一半取当前可用的最近时间
-  if (hour.value === null) hour.value = isTodaySelected() ? now.getHours() : 0
+  if (hour.value === null) hour.value = isTodaySelected() ? now.hour : 0
   if (minute.value === null) {
-    const sameHourToday = isTodaySelected() && hour.value === now.getHours()
-    minute.value = sameHourToday ? Math.min(59, now.getMinutes() + 1) : 0
+    const sameHourToday = isTodaySelected() && hour.value === now.hour
+    minute.value = sameHourToday ? Math.min(59, now.minute + 1) : 0
   }
   const value = parsed.value
   if (!value) return
@@ -285,8 +282,7 @@ function shiftMonth(step) {
 }
 
 function selectToday() {
-  const now = new Date()
-  const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  const date = dateStr(todayParts())
   emit('update:modelValue', composeValue(date))
   view.value = currentView()
   mode.value = 'day'

@@ -1,5 +1,6 @@
 package com.daily_work_todo.service.impl;
 
+import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.dto.StatsDailyCount;
 import com.daily_work_todo.dto.StatsNameCount;
 import com.daily_work_todo.dto.StatsOverview;
@@ -36,7 +37,7 @@ public class StatsServiceImpl implements StatsService {
 
     @Override
     public StatsOverview overview(LocalDate startDate, LocalDate endDate) {
-        LocalDate end = endDate == null ? LocalDate.now() : endDate;
+        LocalDate end = endDate == null ? AppTime.today() : endDate;
         LocalDate start = startDate == null ? end.minusDays(DEFAULT_RANGE_DAYS - 1) : startDate;
         if (end.isBefore(start)) {
             throw new IllegalArgumentException("开始日期不能晚于结束日期");
@@ -49,7 +50,7 @@ public class StatsServiceImpl implements StatsService {
         overview.setTotal(total);
         overview.setCompleted(completed);
         overview.setCompletionRate(percent(completed, total));
-        overview.setOverdue(statsMapper.countOverdueTasks());
+        overview.setOverdue(statsMapper.countOverdueTasks(AppTime.now()));
         overview.setStatusDistribution(buildStatusDistribution(start, endExclusive));
         overview.setDailyTrend(buildDailyTrend(start, endExclusive));
         overview.setTagDistribution(buildTagDistribution(start, endExclusive));

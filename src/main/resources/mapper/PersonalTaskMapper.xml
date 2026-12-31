@@ -40,7 +40,8 @@
         <if test="q.deadlineFilter != null and q.deadlineFilter != ''">
             <choose>
                 <when test="q.deadlineFilter == 'today'">
-                    AND t.deadline_time IS NOT NULL AND CAST(t.deadline_time AS DATE) = CURRENT_DATE
+                    AND t.deadline_time IS NOT NULL
+                    AND t.deadline_time &gt;= #{q.todayStart} AND t.deadline_time &lt; #{q.todayEnd}
                 </when>
                 <when test="q.deadlineFilter == 'next7days'">
                     AND t.deadline_time IS NOT NULL AND t.deadline_time &gt;= #{q.now}
@@ -65,7 +66,7 @@
             </if>
             <include refid="Task_Filters"/>
             <if test="q.deadlineFilter == 'overdue'">
-                AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; COALESCE(t.archived_time, CURRENT_TIMESTAMP)
+                AND t.deadline_time IS NOT NULL AND t.deadline_time &lt; COALESCE(t.archived_time, #{q.now})
             </if>
         </where>
     </sql>
@@ -77,7 +78,7 @@
             <include refid="Task_Filters"/>
             <if test="q.deadlineFilter == 'overdue'">
                 AND t.deadline_time IS NOT NULL
-                AND t.deadline_time &lt; COALESCE(t.archived_time, t.updated_time, CURRENT_TIMESTAMP)
+                AND t.deadline_time &lt; COALESCE(t.archived_time, t.updated_time, #{q.now})
             </if>
             <if test="q.archivedStart != null">
                 AND COALESCE(t.archived_time, t.updated_time) &gt;= #{q.archivedStart}

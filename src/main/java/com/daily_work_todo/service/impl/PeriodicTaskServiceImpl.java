@@ -2,6 +2,7 @@ package com.daily_work_todo.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.common.CronExpressionUtils;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
@@ -22,7 +23,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -86,7 +86,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
      */
     @Override
     public int generateDueTasks() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = AppTime.today();
         List<PeriodicTask> rules = lambdaQuery()
                 .eq(PeriodicTask::getDeleteStatus, 0)
                 .eq(PeriodicTask::getEnableStatus, 1)
@@ -110,7 +110,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         if (!isEnabled(rule)) {
             return 0;
         }
-        return generatePending(rule, LocalDate.now());
+        return generatePending(rule, AppTime.today());
     }
 
     /**
@@ -124,7 +124,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         }
         LocalDate failedDate = rule.getLastFailDate();
         if (failedDate == null) {
-            return generatePending(rule, LocalDate.now()) > 0;
+            return generatePending(rule, AppTime.today()) > 0;
         }
         // 复用抢占 + 事务逻辑：并发/双击重试同一失败期时只生成一次
         TransactionTemplate tx = transactionTemplate();
@@ -203,7 +203,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         LocalDate from = rule.getStartDate();
         // 不回补规则创建之前的日期
         if (rule.getCreatedTime() != null) {
-            LocalDate createdDate = rule.getCreatedTime().toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+            LocalDate createdDate = AppTime.toLocalDate(rule.getCreatedTime());
             if (createdDate.isAfter(from)) {
                 from = createdDate;
             }
@@ -456,7 +456,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
      * 待补生成期数：启用规则中尚未生成的到期日期数量
      */
     private int countPending(PeriodicTask rule) {
-        return pendingPlanDates(rule, LocalDate.now()).size();
+        return pendingPlanDates(rule, AppTime.today()).size();
     }
 
     /**
@@ -469,7 +469,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         if (rule == null || rule.getStartDate() == null) {
             return List.of();
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = AppTime.today();
         LocalDate end = (to == null || to.isAfter(today)) ? today : to;
         LocalDate ledgerStart = earliestLedgerPlanDate(id);
         if (ledgerStart == null) {
@@ -547,7 +547,7 @@ public class PeriodicTaskServiceImpl extends ServiceImpl<PeriodicTaskMapper, Per
         if (!isEnabled(rule)) {
             return null;
         }
-        LocalDate today = LocalDate.now();
+        LocalDate today = AppTime.today();
         LocalDate base = rule.getStartDate() == null ? today : rule.getStartDate();
         if (base.isBefore(today)) {
             base = today;

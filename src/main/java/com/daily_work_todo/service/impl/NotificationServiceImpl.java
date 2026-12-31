@@ -2,6 +2,7 @@ package com.daily_work_todo.service.impl;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.entity.Notification;
 import com.daily_work_todo.entity.PersonalTask;
 import com.daily_work_todo.entity.PtStatus;
@@ -20,6 +21,7 @@ import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -158,6 +160,8 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
         }
         Set<String> historyStatusIds = historyStatusIds();
         SimpleDateFormat formatter = new SimpleDateFormat(DATE_PATTERN);
+        // 通知正文里的时间按业务时区格式化，避免与界面展示的时间口径不一致
+        formatter.setTimeZone(TimeZone.getTimeZone(AppTime.ZONE));
         int created = 0;
         for (PersonalTask task : tasks) {
             // 已进入历史状态的视为已完成，不再提醒

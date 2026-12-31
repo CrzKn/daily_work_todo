@@ -1,5 +1,6 @@
 package com.daily_work_todo.dto;
 
+import com.daily_work_todo.common.AppTime;
 import lombok.Data;
 import org.springframework.format.annotation.DateTimeFormat;
 
@@ -46,6 +47,12 @@ public class PersonalTaskQuery {
     /** 归档时间右边界（不含），由 archivedEnd 加一天得到 */
     private LocalDate archivedEndExclusive;
 
+    /** 业务时区当天 00:00，供「今日到期」筛选使用 */
+    private LocalDateTime todayStart;
+
+    /** 业务时区次日 00:00，供「今日到期」筛选使用 */
+    private LocalDateTime todayEnd;
+
     /** 截止日期筛选：today 今日到期、overdue 已逾期、next7days 未来 7 天；为空不限制 */
     private String deadlineFilter;
 
@@ -75,8 +82,11 @@ public class PersonalTaskQuery {
      * 整理查询条件：生成 SQL 派生时间参数，关键字去首尾空格，逗号分隔的标签拆分为列表
      */
     public void normalize() {
-        now = LocalDateTime.now();
+        now = AppTime.now();
         next7Days = now.plusDays(7);
+        LocalDate today = now.toLocalDate();
+        todayStart = today.atStartOfDay();
+        todayEnd = today.plusDays(1).atStartOfDay();
         archivedEndExclusive = archivedEnd == null ? null : archivedEnd.plusDays(1);
         if (keyword != null) {
             keyword = keyword.trim();

@@ -47,7 +47,7 @@
         SELECT COUNT(*)
         FROM personal_task t
         WHERE t.deadline_time IS NOT NULL
-          AND t.deadline_time &lt; CURRENT_TIMESTAMP
+          AND t.deadline_time &lt; #{now}
           AND (t.pt_status_id IS NULL OR t.pt_status_id NOT IN (
               SELECT s.pt_status_id FROM pt_status s WHERE s.is_history = 1
           ))

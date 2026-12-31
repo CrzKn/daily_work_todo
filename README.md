@@ -295,7 +295,7 @@ npx.cmd electron-builder --win --x64
 
 ## 定时任务与配置
 
-定时任务使用 `Asia/Shanghai` 时区，可在 `application.yml` 中覆盖：
+定时任务使用 `Asia/Shanghai` 时区，可在 `application.yml` 中覆盖；该时区也是全项目的业务时区（「今天」判定、自动归档边界、统计区间、界面时间展示），进程启动时会锚定 JVM 默认时区，桌面版在非东八区系统上运行时口径仍保持不变：
 
 ```yaml
 periodic-task:

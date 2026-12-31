@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -26,8 +27,10 @@ public interface StatsMapper {
 
     /**
      * 统计逾期任务数：截止时间早于当前时间且所在状态不视为已完成
+     *
+     * @param now 业务时区的当前时间，禁止使用 SQL 的 CURRENT_TIMESTAMP，避免数据库会话时区与业务时区分叉
      */
-    long countOverdueTasks();
+    long countOverdueTasks(@Param("now") LocalDateTime now);
 
     /**
      * 统计时间范围内新建但未归类到有效状态的任务数

@@ -1,6 +1,7 @@
 package com.daily_work_todo.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PersonalTaskQuery;
 import com.daily_work_todo.entity.PersonalTask;
@@ -10,8 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
-import java.time.ZoneId;
+import java.time.LocalDateTime;
 import java.util.Date;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -28,8 +28,6 @@ public class PersonalTaskServiceImpl extends ServiceImpl<PersonalTaskMapper, Per
 
     /** 已归档状态id */
     private static final String STATUS_ARCHIVED_ID = "status_archived";
-    /** 归档边界所用时区，与定时任务的 zone 保持一致 */
-    private static final ZoneId ARCHIVE_ZONE = ZoneId.of("Asia/Shanghai");
     /** 单批集合更新的主键个数上限，避免 IN 条件过长 */
     private static final int ARCHIVE_BATCH_SIZE = 500;
 
@@ -60,8 +58,8 @@ public class PersonalTaskServiceImpl extends ServiceImpl<PersonalTaskMapper, Per
     @Override
     @Transactional(rollbackFor = Exception.class)
     public List<String> archiveCompletedTasks() {
-        // 归档边界统一按东八区计算，与周期生成、通知调度器的 zone 保持一致，避免桌面版分发到其他时区后偏移一天
-        Date dayStart = Date.from(LocalDate.now(ARCHIVE_ZONE).atStartOfDay(ARCHIVE_ZONE).toInstant());
+        // 归档边界统一按业务时区（东八区）计算，与周期生成、通知调度器的 zone 保持一致，避免桌面版分发到其他时区后偏移一天
+        LocalDateTime dayStart = AppTime.todayStart();
         // 日期条件下推到 SQL：只取待归档主键，不加载 content 等大字段；时间缺失时用创建时间兜底，避免永久驻留扫描集合
         List<String> dueIds = lambdaQuery()
                 .select(PersonalTask::getPtId)

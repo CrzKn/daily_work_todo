@@ -95,6 +95,7 @@ function startBackend(port) {
 
   const args = [
     `-Dfile.encoding=UTF-8`,
+    `-Duser.timezone=Asia/Shanghai`,
     `-Duser.home=${app.getPath('userData')}`,
     `-DDWT_DATA_DIR=${dataDir}`,
     `-Dlogging.file.path=${logsDir}`,

@@ -7,6 +7,7 @@ import PrioritySelect from '../components/PrioritySelect.vue'
 import DatePicker from '../components/DatePicker.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 import WarningConfirm from '../components/WarningConfirm.vue'
+import { formatDateOnly as formatDateOnlyInZone, formatDateTime, toZoneInputValue, zoneInputToIso } from '../utils/time'
 
 const taskApi = createCrudApi('/personalTask')
 const statusApi = createCrudApi('/ptStatus')
@@ -200,37 +201,13 @@ const priorityStyleMap = computed(() => {
   return map
 })
 
-function formatDate(value) {
-  if (!value) return '-'
-  const date = new Date(value)
-  if (isNaN(date.getTime())) return String(value)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-function formatDateOnly(value) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (isNaN(date.getTime())) return String(value)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}
-
-// 截止日期输入框使用本地时间格式 YYYY-MM-DDTHH:mm
-function toLocalInput(value) {
-  if (!value) return ''
-  const date = new Date(value)
-  if (isNaN(date.getTime())) return ''
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
-}
-
-// 本地输入值转为带时区的 ISO 字符串，避免后端按 UTC 解析造成时间偏移
-function toISOStringOrNull(value) {
-  if (!value) return null
-  const date = new Date(value)
-  return isNaN(date.getTime()) ? null : date.toISOString()
-}
+// 时间展示与输入统一走业务时区工具，避免桌面版在非东八区机器上出现日期偏移
+const formatDate = formatDateTime
+const formatDateOnly = formatDateOnlyInZone
+// 截止日期输入框使用业务时区墙钟格式 YYYY-MM-DDTHH:mm
+const toLocalInput = toZoneInputValue
+// 输入值按业务时区解释为绝对时刻，避免浏览器本地时区造成偏移
+const toISOStringOrNull = zoneInputToIso
 
 // 截止日期选择器的最小值：取「下一分钟」，避免选中已过去的当前分钟（语义为严格晚于当前时间）
 const deadlineMin = ref('')

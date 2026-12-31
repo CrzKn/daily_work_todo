@@ -4,6 +4,7 @@ import StatChart from '../components/StatChart.vue'
 import DatePicker from '../components/DatePicker.vue'
 import { statsApi } from '../api/stats'
 import { theme } from '../theme/theme'
+import { dateStr, shiftDate, todayParts } from '../utils/time'
 
 const PRESETS = [
   { id: '7d', name: '近 7 天' },
@@ -35,27 +36,15 @@ const overview = ref(null)
 const loading = ref(false)
 const error = ref('')
 
-function formatDate(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
+// 统计区间按业务时区的「今天」倒推，避免与后端统计口径出现 ±1 天偏差
 function presetRange(id) {
-  const today = new Date()
-  if (id === '30d') {
-    const start = new Date(today)
-    start.setDate(start.getDate() - 29)
-    return { start: formatDate(start), end: formatDate(today) }
-  }
+  const today = todayParts()
+  const end = dateStr(today)
   if (id === 'month') {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1)
-    return { start: formatDate(start), end: formatDate(today) }
+    return { start: dateStr({ ...today, day: 1 }), end }
   }
-  const start = new Date(today)
-  start.setDate(start.getDate() - 6)
-  return { start: formatDate(start), end: formatDate(today) }
+  const days = id === '30d' ? 29 : 6
+  return { start: dateStr(shiftDate(today, -days)), end }
 }
 
 const range = computed(() =>

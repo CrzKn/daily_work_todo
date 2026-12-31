@@ -6,6 +6,7 @@ import { batchApi } from '../api/batch'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
 import DatePicker from '../components/DatePicker.vue'
+import { formatDateTime } from '../utils/time'
 
 const statusApi = createCrudApi('/ptStatus')
 const priorityApi = createCrudApi('/prioritys')
@@ -329,14 +330,6 @@ async function confirmRestore() {
 // 选择依赖当前页与筛选结果，变化后清空，避免恢复不可见的任务
 watch([keywordEffective, pageSize, currentPage, filters], clearSelection)
 
-
-function formatDateTime(value) {
-  if (!value) return '-'
-  const d = new Date(value)
-  if (isNaN(d.getTime())) return String(value)
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 // 逾期判定：已归档任务以归档时间（空时用更新时间兜底）与截止时间比较，
 // 按时完成的任务不会因为时间流逝继续显示「已逾期」

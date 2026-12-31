@@ -1,5 +1,6 @@
 package com.daily_work_todo.controller;
 
+import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.entity.*;
 import com.daily_work_todo.mapper.PeriodicTaskGenerationMapper;
 import com.daily_work_todo.service.*;
@@ -20,7 +21,6 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -85,7 +85,7 @@ public class DataExportImportController {
     public ResponseEntity<ExportData> export() {
         ExportData data = buildExportData();
 
-        String fileName = String.format("daily-work-todo-backup-%s.json", LocalDate.now());
+        String fileName = String.format("daily-work-todo-backup-%s.json", AppTime.today());
         String encodedName = URLEncoder.encode(fileName, StandardCharsets.UTF_8).replace("+", "%20");
 
         return ResponseEntity.ok()
@@ -99,7 +99,7 @@ public class DataExportImportController {
     private ExportData buildExportData() {
         ExportData data = new ExportData();
         data.setVersion(EXPORT_VERSION);
-        data.setExportTime(LocalDateTime.now());
+        data.setExportTime(AppTime.now());
 
         data.setTags(tagsService.lambdaQuery()
                 .eq(Tags::getDeleteStatus, 0)
@@ -385,7 +385,7 @@ public class DataExportImportController {
             Path dir = Paths.get(dataDir, "backup");
             Files.createDirectories(dir);
             String name = "pre-import-"
-                    + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(LocalDateTime.now())
+                    + DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").format(AppTime.now())
                     + ".json";
             Path file = dir.resolve(name);
             objectMapper.writerWithDefaultPrettyPrinter().writeValue(file.toFile(), buildExportData());
@@ -437,7 +437,7 @@ public class DataExportImportController {
         if (exportTime == null) {
             return new Date();
         }
-        return Date.from(exportTime.atZone(ZoneId.systemDefault()).toInstant());
+        return AppTime.toDate(exportTime);
     }
 
     /** 跳过记录写入 warnings，最多 MAX_SKIP_WARNINGS 条，避免大批量导入把提示列表撑爆 */
@@ -684,7 +684,7 @@ public class DataExportImportController {
         pt.setWeeklyDay(pe.getWeeklyDay());
         pt.setMonthlyDay(pe.getMonthlyDay());
         pt.setCronExpression(pe.getCronExpression());
-        pt.setStartDate(pe.getStartDate() != null ? pe.getStartDate() : LocalDate.now());
+        pt.setStartDate(pe.getStartDate() != null ? pe.getStartDate() : AppTime.today());
         pt.setEnableStatus(pe.getEnableStatus() != null ? pe.getEnableStatus() : 1);
 
         // 重置运行时状态——这些是源设备的执行记录，新设备应该从今天开始重新生成

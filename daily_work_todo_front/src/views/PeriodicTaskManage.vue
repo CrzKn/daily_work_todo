@@ -4,6 +4,7 @@ import { periodicApi } from '../api/periodic'
 import { createCrudApi } from '../api/crud'
 import PrioritySelect from '../components/PrioritySelect.vue'
 import TagMultiSelect from '../components/TagMultiSelect.vue'
+import { formatDateOnly as formatDateOnlyInZone, formatDateTime, todayParts } from '../utils/time'
 
 const priorityApi = createCrudApi('/prioritys')
 const tagApi = createCrudApi('/tags')
@@ -92,9 +93,10 @@ function pad(n) {
   return String(n).padStart(2, '0')
 }
 
+// 今天按业务时区取年月日，再落到本地 Date 上做日期加减，保证与后端「今天」一致
 function todayDate() {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const parts = todayParts()
+  return new Date(parts.year, parts.month - 1, parts.day)
 }
 
 function toDateStr(date) {
@@ -345,16 +347,11 @@ function formatDateOnly(value) {
     const match = value.match(/^(\d{4})-(\d{2})-(\d{2})/)
     if (match) return `${match[1]}-${match[2]}-${match[3]}`
   }
-  const date = new Date(value)
-  if (isNaN(date.getTime())) return String(value)
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+  return formatDateOnlyInZone(value, '—')
 }
 
 function formatDate(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  if (isNaN(date.getTime())) return String(value)
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return formatDateTime(value, '—')
 }
 
 function defaultForm() {
