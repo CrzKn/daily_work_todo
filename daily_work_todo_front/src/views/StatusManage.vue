@@ -24,9 +24,12 @@ const fields = [
   },
 ]
 
-async function taskCountOf(statusId) {
+async function impactOf(statusId) {
   const result = await request(`/ptStatus/${statusId}/impact`)
-  return Number(result?.taskCount || 0)
+  return {
+    count: Number(result?.taskCount || 0),
+    migrateTargetName: result?.suggestedTargetName || '',
+  }
 }
 
 // 排序值缺失按最前处理，与后端一致
@@ -55,9 +58,9 @@ async function checkDelete(row) {
       block: `删除「${row.ptStatusName}」后，「${first.ptStatusName}」会成为排序最小的状态（新建任务的默认状态），而它被标记为「视为已完成」，新建任务会一创建就被算作已完成并从看板消失。请先调整排序或关闭该状态的「视为已完成」。`,
     }
   }
-  const count = await taskCountOf(row.ptStatusId)
+  const { count, migrateTargetName } = await impactOf(row.ptStatusId)
   const impact = count
-    ? `该状态下的 ${count} 个任务会掉入看板末尾的「未分类」列，任务本身不会被删除。`
+    ? `该状态下的 ${count} 个任务会先迁移到${migrateTargetName ? `「${migrateTargetName}」` : '默认状态'}，随状态一起删除的只有状态本身，任务不会被删除。`
     : '当前没有任务使用该状态。'
   return { confirm: `删除后「${row.ptStatusName}」会从看板移除，${impact}` }
 }
@@ -88,7 +91,7 @@ async function checkSave(row, draft) {
     }
   }
   if (before === after) return null
-  const count = await taskCountOf(row.ptStatusId)
+  const { count } = await impactOf(row.ptStatusId)
   const impact = after
     ? `该状态已有的 ${count} 个任务不会补写完成时间，而是按最近更新时间推算完成日期，早于今天的会在下次打开看板时立即转入「已归档」；此后进入该状态的任务在完成次日自动归档。同时批量改状态与恢复操作将不再允许把任务改到该状态。`
     : `该状态已有的 ${count} 个任务保持原样，但此后离开该状态的任务会清空完成时间，逾期提醒也会重新扫描该状态下的任务；已转入「已归档」的任务不受影响。`

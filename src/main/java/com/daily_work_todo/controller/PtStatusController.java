@@ -8,9 +8,12 @@ import com.daily_work_todo.service.PersonalTaskService;
 import com.daily_work_todo.service.PtStatusService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +36,12 @@ public class PtStatusController {
     private static final Set<String> PROTECTED_STATUS_IDS =
             Set.of("status_todo", "status_done", "status_archived");
 
+    /** 预置「已完成」状态：删除自定义「视为已完成」状态时，其任务默认迁移到这里 */
+    private static final String STATUS_DONE_ID = "status_done";
+
+    /** 预置「已归档」状态：迁移目标不允许是它，避免任务被直接推进历史 */
+    private static final String STATUS_ARCHIVED_ID = "status_archived";
+
     @Autowired
     private PtStatusService ptStatusService;
 
@@ -52,17 +61,39 @@ public class PtStatusController {
 
     /**
      * 根据主键删除任务状态（软删除：将 deleteStatus 置为 1）
-     * 删除会让下一个状态成为新建任务的默认状态，因此同样需要校验不变量
+     * 删除会让下一个状态成为新建任务的默认状态，因此同样需要校验不变量。
+     * 该状态下仍有任务时先迁移再删除，避免任务引用失效后滞留在看板「未分类」列：
+     * 迁移目标默认按来源语义推导（「视为已完成」→ 预置「已完成」，否则 → 新的默认状态），
+     * 也可用 migrateTo 显式指定；迁移与软删除在同一事务内，任一步失败整体回滚。
      */
     @DeleteMapping("/{id}")
-    public boolean removeById(@PathVariable("id") String id) {
+    @Transactional(rollbackFor = Exception.class)
+    public boolean removeById(@PathVariable("id") String id,
+                              @RequestParam(value = "migrateTo", required = false) String migrateTo) {
         if (PROTECTED_STATUS_IDS.contains(id)) {
             throw new IllegalArgumentException("系统预置状态不允许删除");
         }
-        if (ptStatusService.getById(id) == null) {
+        PtStatus source = ptStatusService.getById(id);
+        if (source == null || Integer.valueOf(1).equals(source.getDeleteStatus())) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
         }
         ptStatusService.validateDefaultStatusNotHistory(null, id);
+        long taskCount = personalTaskService.lambdaQuery()
+                .eq(PersonalTask::getPtStatusId, id)
+                .count();
+        if (taskCount > 0) {
+            PtStatus target = resolveMigrateTarget(source, migrateTo, taskCount);
+            // 单条集合更新完成迁移：清空排序列值，让任务在目标列按默认规则归位
+            boolean migrated = personalTaskService.lambdaUpdate()
+                    .eq(PersonalTask::getPtStatusId, id)
+                    .set(PersonalTask::getPtStatusId, target.getPtStatusId())
+                    .set(PersonalTask::getUpdatedTime, new Date())
+                    .set(PersonalTask::getSortOrder, null)
+                    .update();
+            if (!migrated) {
+                throw new IllegalStateException("删除任务状态失败：任务迁移未生效，已回滚");
+            }
+        }
         PtStatus ptStatus = new PtStatus();
         ptStatus.setPtStatusId(id);
         ptStatus.setDeleteStatus(1);
@@ -113,14 +144,97 @@ public class PtStatusController {
     }
 
     /**
-     * 查询指定状态下的任务数量，供前端在删除或修改「视为已完成」前展示影响范围
+     * 查询指定状态下的任务数量与默认迁移目标，供前端在删除或修改「视为已完成」前展示影响范围
      */
     @GetMapping("/{id}/impact")
     public Map<String, Object> impact(@PathVariable("id") String id) {
+        PtStatus source = ptStatusService.getById(id);
+        if (source == null || Integer.valueOf(1).equals(source.getDeleteStatus())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
+        }
         long taskCount = personalTaskService.lambdaQuery()
                 .eq(PersonalTask::getPtStatusId, id)
                 .count();
-        return Map.<String, Object>of("taskCount", taskCount);
+        PtStatus suggested = null;
+        if (taskCount > 0) {
+            try {
+                suggested = resolveMigrateTarget(source, null, taskCount);
+            } catch (IllegalArgumentException ignored) {
+                // 推导不出迁移目标时只返回数量，具体错误由删除接口给出
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("taskCount", taskCount);
+        result.put("suggestedTargetId", suggested == null ? null : suggested.getPtStatusId());
+        result.put("suggestedTargetName", suggested == null ? null : suggested.getPtStatusName());
+        return result;
+    }
+
+    /**
+     * 解析任务迁移目标：显式 migrateTo 优先，否则按被删状态的语义推导。
+     * 只允许同类迁移（is_history 一致）：已完成任务不会被改回未完成，未完成任务也不会被直接标记完成。
+     */
+    private PtStatus resolveMigrateTarget(PtStatus source, String migrateTo, long taskCount) {
+        boolean sourceIsHistory = isHistory(source);
+        if (migrateTo != null && !migrateTo.isBlank()) {
+            String targetId = migrateTo.trim();
+            if (targetId.equals(source.getPtStatusId())) {
+                throw new IllegalArgumentException("迁移目标不能是被删除的状态本身");
+            }
+            PtStatus target = ptStatusService.getById(targetId);
+            if (target == null || Integer.valueOf(1).equals(target.getDeleteStatus())) {
+                throw new IllegalArgumentException("迁移目标状态不存在或已被删除");
+            }
+            if (STATUS_ARCHIVED_ID.equals(target.getPtStatusId())) {
+                throw new IllegalArgumentException("迁移目标不能是「已归档」状态，请选择其他状态");
+            }
+            if (isHistory(target) != sourceIsHistory) {
+                throw new IllegalArgumentException(sourceIsHistory
+                        ? "迁移目标必须同样是「视为已完成」状态，避免已完成任务被重新算作未完成"
+                        : "迁移目标不能是「视为已完成」状态，避免未完成任务被直接标记为完成");
+            }
+            return target;
+        }
+        PtStatus target = sourceIsHistory ? defaultHistoryStatus(source) : defaultStatus(source);
+        if (target == null) {
+            throw new IllegalArgumentException("该状态下还有 " + taskCount
+                    + " 个任务，请通过 migrateTo 指定迁移目标状态后再删除");
+        }
+        return target;
+    }
+
+    /**
+     * 「视为已完成」状态被删时迁移到预置「已完成」；预置状态不可用时退回排序最前的同类状态
+     */
+    private PtStatus defaultHistoryStatus(PtStatus source) {
+        PtStatus done = ptStatusService.getById(STATUS_DONE_ID);
+        if (done != null && !Integer.valueOf(1).equals(done.getDeleteStatus()) && isHistory(done)) {
+            return done;
+        }
+        return ptStatusService.lambdaQuery()
+                .eq(PtStatus::getDeleteStatus, 0)
+                .eq(PtStatus::getIsHistory, 1)
+                .ne(PtStatus::getPtStatusId, STATUS_ARCHIVED_ID)
+                .ne(PtStatus::getPtStatusId, source.getPtStatusId())
+                .orderByAsc(PtStatus::getPtStatusOrder)
+                .last("LIMIT 1")
+                .one();
+    }
+
+    /**
+     * 普通状态被删时迁移到新的默认状态（排序最小的未删除状态，不变量保证它不是「视为已完成」）
+     */
+    private PtStatus defaultStatus(PtStatus source) {
+        return ptStatusService.lambdaQuery()
+                .eq(PtStatus::getDeleteStatus, 0)
+                .ne(PtStatus::getPtStatusId, source.getPtStatusId())
+                .orderByAsc(PtStatus::getPtStatusOrder)
+                .last("LIMIT 1")
+                .one();
+    }
+
+    private boolean isHistory(PtStatus status) {
+        return Integer.valueOf(1).equals(status.getIsHistory());
     }
 
     /**
