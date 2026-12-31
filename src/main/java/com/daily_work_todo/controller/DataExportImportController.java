@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -45,6 +46,9 @@ public class DataExportImportController {
     private static final int MAX_PERIODIC_TITLE = 200;
     private static final int MAX_TASK_TAG_IDS = 255;
     private static final int MAX_CRON_LENGTH = 100;
+
+    /** 导入跳过提示最多保留条数，避免大批量导入时 warnings 列表过长 */
+    private static final int MAX_SKIP_WARNINGS = 20;
 
     /** 数据目录，与 H2 数据文件同源，覆盖导入前自动备份到该目录下的 backup 子目录 */
     @Value("${DWT_DATA_DIR:./data}")
@@ -217,32 +221,31 @@ public class DataExportImportController {
             throw overwriteFailure("字典表处理失败，导入未执行：" + summarizeErrors(result), null, null);
         }
 
-        // append 模式：预加载已有任务/周期规则的指纹，用于去重
-        Set<String> existingTaskKeys = new HashSet<>();
-        Set<String> existingPeriodicKeys = new HashSet<>();
+        // append 模式：预加载已有任务/周期规则的指纹计数，用于按条数匹配去重
+        Map<String, Integer> existingTaskCounts = new HashMap<>();
+        Map<String, Integer> existingPeriodicCounts = new HashMap<>();
         if (!overwrite) {
             for (PersonalTask t : personalTaskService.list()) {
-                existingTaskKeys.add(taskFingerprint(t.getTitle(), t.getCreatedTme()));
+                existingTaskCounts.merge(taskFingerprint(t.getTitle(), t.getCreatedTme()), 1, Integer::sum);
             }
             for (PeriodicTask p : periodicTaskService.lambdaQuery()
                     .eq(PeriodicTask::getDeleteStatus, 0).list()) {
-                existingPeriodicKeys.add(periodicFingerprint(p.getTitle(), p.getContent(), p.getCycleType()));
+                existingPeriodicCounts.merge(
+                        periodicFingerprint(p.getTitle(), p.getContent(), p.getCycleType()), 1, Integer::sum);
             }
         }
 
         // 2. 全量预构建：只构造实体并校验，不写库，避免清空后才发现数据导不进去
         List<PersonalTask> tasksToSave = new ArrayList<>();
+        // 与 tasksToSave 一一对应的文件行号，供后续保存/失败提示定位真实位置
+        List<Integer> taskFileIndexes = new ArrayList<>();
         List<TaskExport> taskExports = importData.getTasks() == null
                 ? Collections.emptyList() : importData.getTasks();
-        Set<String> fileTaskKeys = new HashSet<>();
+        Map<String, Integer> fileTaskCounts = new HashMap<>();
+        // 文件内缺少创建时间时的统一回填值：同一份备份每次导入都得到同一指纹，二次导入仍可去重
+        Date fallbackCreated = resolveFallbackCreatedTime(importData);
         for (int i = 0; i < taskExports.size(); i++) {
             TaskExport te = taskExports.get(i);
-            String key = taskFingerprint(te == null ? null : te.getTitle(),
-                    te == null ? null : te.getCreatedTme());
-            if (!overwrite && (existingTaskKeys.contains(key) || fileTaskKeys.contains(key))) {
-                result.setTasksSkipped(result.getTasksSkipped() + 1);
-                continue;
-            }
             if (te == null || te.getTitle() == null || te.getTitle().trim().isEmpty()) {
                 if (overwrite) {
                     throw overwriteFailure("第 " + (i + 1) + " 条任务标题为空，导入未执行", null, null);
@@ -251,35 +254,51 @@ public class DataExportImportController {
                 result.addError("第 " + (i + 1) + " 条任务标题为空，已跳过");
                 continue;
             }
-            PersonalTask built = buildPersonalTask(te, tagNameToId, priorityNameToId,
+            Date created = te.getCreatedTme() != null ? te.getCreatedTme() : fallbackCreated;
+            String key = taskFingerprint(te.getTitle(), created);
+            int known = existingTaskCounts.getOrDefault(key, 0);
+            int seen = fileTaskCounts.getOrDefault(key, 0);
+            fileTaskCounts.put(key, seen + 1);
+            // 库内已有 known 条同指纹记录时，文件内前 known 条视为同一批数据跳过，
+            // 第 known+1 条及之后属于文件独有的记录，避免同名同毫秒的不同任务被静默丢弃
+            if (!overwrite && seen < known) {
+                result.setTasksSkipped(result.getTasksSkipped() + 1);
+                addSkippedWarning(result, "第 " + (i + 1) + " 条任务与已有记录重复，已跳过：" + te.getTitle());
+                continue;
+            }
+            PersonalTask built = buildPersonalTask(te, created, tagNameToId, priorityNameToId,
                     statusNameToId, i, overwrite, result);
             if (built == null) {
                 result.setTasksFail(result.getTasksFail() + 1);
                 continue;
             }
             tasksToSave.add(built);
-            fileTaskKeys.add(key);
+            taskFileIndexes.add(i + 1);
         }
 
         List<PeriodicTask> periodicsToSave = new ArrayList<>();
+        // 与 periodicsToSave 一一对应的文件行号，供后续保存/失败提示定位真实位置
+        List<Integer> periodicFileIndexes = new ArrayList<>();
         List<PeriodicTaskExport> periodicExports = importData.getPeriodicTasks() == null
                 ? Collections.emptyList() : importData.getPeriodicTasks();
-        Set<String> filePeriodicKeys = new HashSet<>();
+        Map<String, Integer> filePeriodicCounts = new HashMap<>();
         for (int i = 0; i < periodicExports.size(); i++) {
             PeriodicTaskExport pe = periodicExports.get(i);
-            String key = periodicFingerprint(pe == null ? null : pe.getTitle(),
-                    pe == null ? null : pe.getContent(),
-                    pe == null ? null : pe.getCycleType());
-            if (!overwrite && (existingPeriodicKeys.contains(key) || filePeriodicKeys.contains(key))) {
-                result.setPeriodicTasksSkipped(result.getPeriodicTasksSkipped() + 1);
-                continue;
-            }
             if (pe == null || pe.getTitle() == null || pe.getTitle().trim().isEmpty()) {
                 if (overwrite) {
                     throw overwriteFailure("第 " + (i + 1) + " 条周期规则标题为空，导入未执行", null, null);
                 }
                 result.setPeriodicTasksFail(result.getPeriodicTasksFail() + 1);
                 result.addError("第 " + (i + 1) + " 条周期规则标题为空，已跳过");
+                continue;
+            }
+            String key = periodicFingerprint(pe.getTitle(), pe.getContent(), pe.getCycleType());
+            int known = existingPeriodicCounts.getOrDefault(key, 0);
+            int seen = filePeriodicCounts.getOrDefault(key, 0);
+            filePeriodicCounts.put(key, seen + 1);
+            if (!overwrite && seen < known) {
+                result.setPeriodicTasksSkipped(result.getPeriodicTasksSkipped() + 1);
+                addSkippedWarning(result, "第 " + (i + 1) + " 条周期规则与已有记录重复，已跳过：" + pe.getTitle());
                 continue;
             }
             PeriodicTask built = buildPeriodicTask(pe, tagNameToId, priorityNameToId,
@@ -289,7 +308,7 @@ public class DataExportImportController {
                 continue;
             }
             periodicsToSave.add(built);
-            filePeriodicKeys.add(key);
+            periodicFileIndexes.add(i + 1);
         }
 
         // 字典处理与任务/规则构建均已完成，所有状态（含任务引用触发的软删除状态恢复）已写入当前事务，
@@ -329,29 +348,31 @@ public class DataExportImportController {
 
         // 4. append 模式：逐条容错，单条失败计入错误列表不影响其他记录
         for (int i = 0; i < tasksToSave.size(); i++) {
+            int line = taskFileIndexes.get(i);
             try {
                 if (personalTaskService.save(tasksToSave.get(i))) {
                     result.setTasksSuccess(result.getTasksSuccess() + 1);
                 } else {
                     result.setTasksFail(result.getTasksFail() + 1);
-                    result.addError("第 " + (i + 1) + " 条任务保存失败");
+                    result.addError("第 " + line + " 条任务保存失败");
                 }
             } catch (Exception e) {
                 result.setTasksFail(result.getTasksFail() + 1);
-                result.addError("第 " + (i + 1) + " 条任务导入异常：" + e.getMessage());
+                result.addError("第 " + line + " 条任务导入异常：" + e.getMessage());
             }
         }
         for (int i = 0; i < periodicsToSave.size(); i++) {
+            int line = periodicFileIndexes.get(i);
             try {
                 if (periodicTaskService.save(periodicsToSave.get(i))) {
                     result.setPeriodicTasksSuccess(result.getPeriodicTasksSuccess() + 1);
                 } else {
                     result.setPeriodicTasksFail(result.getPeriodicTasksFail() + 1);
-                    result.addError("第 " + (i + 1) + " 条周期规则保存失败");
+                    result.addError("第 " + line + " 条周期规则保存失败");
                 }
             } catch (Exception e) {
                 result.setPeriodicTasksFail(result.getPeriodicTasksFail() + 1);
-                result.addError("第 " + (i + 1) + " 条周期规则导入异常：" + e.getMessage());
+                result.addError("第 " + line + " 条周期规则导入异常：" + e.getMessage());
             }
         }
 
@@ -405,6 +426,25 @@ public class DataExportImportController {
     /** 周期规则去重指纹：title + content + cycleType */
     private static String periodicFingerprint(String title, String content, String cycleType) {
         return (title == null ? "" : title) + "|" + (content == null ? "" : content) + "|" + (cycleType == null ? "" : cycleType);
+    }
+
+    /**
+     * 文件内任务缺少创建时间时的统一回填值：优先取备份文件的导出时间，
+     * 保证同一份备份多次导入算出同一指纹，不会因回填当前时间而重复造数据。
+     */
+    private static Date resolveFallbackCreatedTime(ImportData importData) {
+        LocalDateTime exportTime = importData.getExportTime();
+        if (exportTime == null) {
+            return new Date();
+        }
+        return Date.from(exportTime.atZone(ZoneId.systemDefault()).toInstant());
+    }
+
+    /** 跳过记录写入 warnings，最多 MAX_SKIP_WARNINGS 条，避免大批量导入把提示列表撑爆 */
+    private static void addSkippedWarning(ImportResult result, String message) {
+        if (result.getWarnings().size() < MAX_SKIP_WARNINGS) {
+            result.addWarning(message);
+        }
     }
 
     private Map<String, String> importTags(List<TagExport> tags, ImportResult result) {
@@ -523,6 +563,7 @@ public class DataExportImportController {
      * 引用的字典名称映射不到时：覆盖模式抛异常，追加模式保留任务但记入 errors，避免静默丢属性。
      */
     private PersonalTask buildPersonalTask(TaskExport te,
+                                           Date createdTme,
                                            Map<String, String> tagMap,
                                            Map<String, String> priorityMap,
                                            Map<String, String> statusMap,
@@ -579,9 +620,10 @@ public class DataExportImportController {
             }
         }
 
-        // 时间字段原样保留——导入的是历史数据，deadline 过期状态也不做改动
+        // 时间字段原样保留——导入的是历史数据，deadline 过期状态也不做改动；
+        // 创建时间由调用方统一回填（文件缺失时用备份导出时间），保证去重指纹与落库值一致
         task.setDeadlineTime(te.getDeadlineTime());
-        task.setCreatedTme(te.getCreatedTme() != null ? te.getCreatedTme() : new Date());
+        task.setCreatedTme(createdTme);
         task.setUpdatedTime(te.getUpdatedTime());
         task.setArchivedTime(te.getArchivedTime());
         task.setSortOrder(te.getSortOrder());
