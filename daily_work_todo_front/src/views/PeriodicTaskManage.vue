@@ -74,6 +74,22 @@ const hasFilter = computed(() => !!keywordEffective.value || filters.enableStatu
 const showForm = ref(false)
 const editingId = ref('')
 const submitting = ref(false)
+// 行内操作（立即生成/重试/启停）进行中的规则 id，同一规则同一时刻只允许一个操作
+const busyIds = reactive(new Set())
+
+function markBusy(id) {
+  if (busyIds.has(id)) return false
+  busyIds.add(id)
+  return true
+}
+
+function unmarkBusy(id) {
+  busyIds.delete(id)
+}
+
+function isBusy(id) {
+  return busyIds.has(id)
+}
 // 弹框内的表单错误提示，避免校验失败信息被弹框遮挡
 const formError = ref('')
 const form = ref(defaultForm())
@@ -391,7 +407,11 @@ function showMessage(text) {
   }, 2200)
 }
 
+let loadSeq = 0
+
 async function load() {
+  // 请求代号：只有最后一次发起的请求才允许回写列表，避免筛选/翻页切换后旧响应覆盖新结果
+  const seq = ++loadSeq
   loading.value = true
   try {
     const result = await periodicApi.page({
@@ -400,6 +420,7 @@ async function load() {
       page: page.value,
       size: pageSize.value,
     })
+    if (seq !== loadSeq) return
     rules.value = result.records || []
     total.value = result.total || 0
     // 数据量减少时修正页码，回退后由 page 监听重新加载
@@ -407,9 +428,10 @@ async function load() {
       page.value = totalPages.value
     }
   } catch (e) {
+    if (seq !== loadSeq) return
     showMessage(`加载失败：${e.message}`)
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -527,14 +549,19 @@ async function submit() {
 }
 
 async function toggleEnable(rule) {
+  const id = rule.periodicTaskId
+  // 先抢占再读旧状态：连点时第二次直接返回，不会发出同方向的重复操作
+  if (!markBusy(id)) return
   const enable = rule.enableStatus === 1 ? 0 : 1
   try {
-    const ok = await periodicApi.setEnable(rule.periodicTaskId, enable)
+    const ok = await periodicApi.setEnable(id, enable)
     if (!ok) throw new Error('后端返回失败')
     showMessage(enable === 1 ? '已启用' : '已停用')
     await load()
   } catch (e) {
     showMessage(`操作失败：${e.message}`)
+  } finally {
+    unmarkBusy(id)
   }
 }
 
@@ -543,23 +570,31 @@ function isFailed(rule) {
 }
 
 async function immediateGenerate(rule) {
+  const id = rule.periodicTaskId
+  if (!markBusy(id)) return
   try {
-    const count = await periodicApi.generateFor(rule.periodicTaskId)
+    const count = await periodicApi.generateFor(id)
     showMessage(count > 0 ? `已补生成 ${count} 个任务` : '没有待补生成的任务')
     await load()
   } catch (e) {
     showMessage(`生成失败：${e.message}`)
+  } finally {
+    unmarkBusy(id)
   }
 }
 
 async function retry(rule) {
+  const id = rule.periodicTaskId
+  if (!markBusy(id)) return
   try {
-    const ok = await periodicApi.retry(rule.periodicTaskId)
+    const ok = await periodicApi.retry(id)
     if (!ok) throw new Error('本期任务仍生成失败')
     showMessage('已重新生成本期任务')
     await load()
   } catch (e) {
     showMessage(`重试失败：${e.message}`)
+  } finally {
+    unmarkBusy(id)
   }
 }
 
@@ -694,7 +729,7 @@ onBeforeUnmount(() => {
               <div class="rule-title">{{ rule.title || '未命名任务' }}</div>
               <div v-if="isFailed(rule)" class="fail-hint">
                 {{ formatDateOnly(rule.lastFailDate) }} 生成失败
-                <button type="button" class="link-btn" @click="retry(rule)">重试</button>
+                <button type="button" class="link-btn" :disabled="isBusy(rule.periodicTaskId)" @click="retry(rule)">重试</button>
               </div>
             </td>
             <td>{{ cycleLabel(rule) }}</td>
@@ -703,7 +738,7 @@ onBeforeUnmount(() => {
             <td>
               <template v-if="rule.enableStatus === 1 && rule.pendingCount > 0">
                 <span class="pending-count">{{ rule.pendingCount }} 期</span>
-                <button type="button" class="link-btn" @click="immediateGenerate(rule)">立即生成</button>
+                <button type="button" class="link-btn" :disabled="isBusy(rule.periodicTaskId)" @click="immediateGenerate(rule)">立即生成</button>
               </template>
               <span v-else>—</span>
             </td>
@@ -715,7 +750,7 @@ onBeforeUnmount(() => {
             <td>{{ formatDate(rule.createdTime) }}</td>
             <td class="ops-col">
               <button type="button" class="link-btn" @click="openEdit(rule)">修改</button>
-              <button type="button" class="link-btn" @click="toggleEnable(rule)">
+              <button type="button" class="link-btn" :disabled="isBusy(rule.periodicTaskId)" @click="toggleEnable(rule)">
                 {{ rule.enableStatus === 1 ? '停用' : '启用' }}
               </button>
               <button type="button" class="link-btn danger" @click="askDelete(rule)">删除</button>
@@ -1214,8 +1249,14 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.link-btn:hover {
+.link-btn:hover:not(:disabled) {
   text-decoration: underline;
+}
+
+.link-btn:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+  text-decoration: none;
 }
 
 .link-btn.danger {

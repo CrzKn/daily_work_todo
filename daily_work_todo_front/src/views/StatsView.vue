@@ -59,25 +59,34 @@ const hasData = computed(() => {
   return overview.value.total > 0 || overview.value.completed > 0
 })
 
+// 请求代号：快速切换区间时只允许最新请求回写 KPI 与图表，避免数据与所选区间错位
+let loadSeq = 0
+
 async function load() {
+  const seq = ++loadSeq
   const { start, end } = range.value
+  loading.value = true
+  error.value = ''
   if (!start || !end) {
+    loading.value = false
     error.value = '请选择完整的起止日期'
     return
   }
   if (start > end) {
+    loading.value = false
     error.value = '开始日期不能晚于结束日期'
     return
   }
-  loading.value = true
-  error.value = ''
   try {
-    overview.value = await statsApi.overview({ startDate: start, endDate: end })
+    const result = await statsApi.overview({ startDate: start, endDate: end })
+    if (seq !== loadSeq) return
+    overview.value = result
   } catch (e) {
+    if (seq !== loadSeq) return
     overview.value = null
     error.value = `统计加载失败：${e.message}`
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
