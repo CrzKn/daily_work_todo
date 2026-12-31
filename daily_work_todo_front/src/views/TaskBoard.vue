@@ -43,14 +43,14 @@ const filterDeadline = ref('')
 // 详情弹框中截止日期的本地输入值与原始值，用于区分「清空」与「未修改」
 const detailDeadlineInput = ref('')
 const detailDeadlineOriginal = ref('')
-// 关键字搜索：停止输入 300ms 后生效，与优先级、标签筛选叠加
+// 关键字搜索：停止输入 300ms 后生效，与优先级、标签筛选叠加；大小写由后端 SQL 归一，前端只去首尾空格
 const keyword = ref('')
 const keywordEffective = ref('')
 let keywordTimer = null
 watch(keyword, (value) => {
   if (keywordTimer) clearTimeout(keywordTimer)
   keywordTimer = setTimeout(() => {
-    keywordEffective.value = (value || '').trim().toLowerCase()
+    keywordEffective.value = (value || '').trim()
   }, 300)
 })
 

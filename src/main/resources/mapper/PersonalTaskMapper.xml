@@ -24,8 +24,10 @@
 
     <!-- 关键字 / 优先级 / 标签筛选，看板与已归档列表共用 -->
     <sql id="Task_Filters">
+        <!-- 关键字忽略大小写：列与参数统一 LOWER 归一，不依赖 H2/MySQL 的 collation 差异 -->
         <if test="q.keyword != null">
-            AND (t.title LIKE CONCAT('%', #{q.keyword}, '%') OR t.content LIKE CONCAT('%', #{q.keyword}, '%'))
+            AND (LOWER(t.title) LIKE CONCAT('%', LOWER(#{q.keyword}), '%')
+                OR LOWER(t.content) LIKE CONCAT('%', LOWER(#{q.keyword}), '%'))
         </if>
         <if test="q.priorityId != null and q.priorityId != ''">
             AND t.priority_id = #{q.priorityId}

@@ -21,13 +21,14 @@ const loading = ref(false)
 const message = ref('')
 
 // 筛选条件
+// 关键字大小写由后端 SQL 归一，前端只去首尾空格
 const keyword = ref('')
 const keywordEffective = ref('')
 let kwTimer = null
 watch(keyword, (v) => {
   if (kwTimer) clearTimeout(kwTimer)
   kwTimer = setTimeout(() => {
-    keywordEffective.value = (v || '').trim().toLowerCase()
+    keywordEffective.value = (v || '').trim()
   }, 300)
 })
 

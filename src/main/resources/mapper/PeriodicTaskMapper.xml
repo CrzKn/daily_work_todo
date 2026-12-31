@@ -6,8 +6,10 @@
     <sql id="Rule_Conditions">
         <where>
             AND t.delete_status = 0
+            <!-- 关键字忽略大小写：列与参数统一 LOWER 归一，不依赖 H2/MySQL 的 collation 差异 -->
             <if test="q.keyword != null">
-                AND (t.title LIKE CONCAT('%', #{q.keyword}, '%') OR t.content LIKE CONCAT('%', #{q.keyword}, '%'))
+                AND (LOWER(t.title) LIKE CONCAT('%', LOWER(#{q.keyword}), '%')
+                    OR LOWER(t.content) LIKE CONCAT('%', LOWER(#{q.keyword}), '%'))
             </if>
             <if test="q.enableStatus != null">
                 AND t.enable_status = #{q.enableStatus}
