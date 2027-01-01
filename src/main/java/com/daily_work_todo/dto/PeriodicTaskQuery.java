@@ -1,5 +1,6 @@
 package com.daily_work_todo.dto;
 
+import com.daily_work_todo.common.SqlLike;
 import lombok.Data;
 
 /**
@@ -36,9 +37,8 @@ public class PeriodicTaskQuery {
     public void normalize() {
         if (keyword != null) {
             keyword = keyword.trim();
-            if (keyword.isEmpty()) {
-                keyword = null;
-            }
+            // 转义 % 与 _，避免「100%」这类关键字被当成通配符扩大匹配范围
+            keyword = keyword.isEmpty() ? null : SqlLike.escape(keyword);
         }
     }
 }

@@ -7,9 +7,10 @@
         <where>
             AND t.delete_status = 0
             <!-- 关键字忽略大小写：列与参数统一 LOWER 归一，不依赖 H2/MySQL 的 collation 差异 -->
+            <!-- ESCAPE '!' 与 SqlLike.escape 成对出现：关键字里的 % 与 _ 按字面量匹配，不当通配符 -->
             <if test="q.keyword != null">
-                AND (LOWER(t.title) LIKE CONCAT('%', LOWER(#{q.keyword}), '%')
-                    OR LOWER(t.content) LIKE CONCAT('%', LOWER(#{q.keyword}), '%'))
+                AND (LOWER(t.title) LIKE CONCAT('%', LOWER(#{q.keyword}), '%') ESCAPE '!'
+                    OR LOWER(t.content) LIKE CONCAT('%', LOWER(#{q.keyword}), '%') ESCAPE '!')
             </if>
             <if test="q.enableStatus != null">
                 AND t.enable_status = #{q.enableStatus}
