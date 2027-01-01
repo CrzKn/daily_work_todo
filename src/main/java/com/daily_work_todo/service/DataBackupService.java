@@ -34,7 +34,9 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -109,49 +111,63 @@ public class DataBackupService {
 
     // ==================== 数据构建 ====================
 
-    /** 构建全量导出数据：导出接口、每日备份、导入前备份共用同一份口径 */
+    /**
+     * 构建全量导出数据：导出接口、每日备份、导入前备份共用同一份口径。
+     * <p>
+     * 三类字典各只查一次：既用于拼装导出字典数组（仅未软删除），也用于任务/周期规则的
+     * 引用名称映射（全量，含已软删除行，与原 getById 的行为保持一致），
+     * 避免逐任务 getById 造成的 N+1 查询。
+     */
     public ExportData buildExportData() {
         ExportData data = new ExportData();
         data.setVersion(EXPORT_VERSION);
         data.setExportTime(AppTime.now());
 
-        data.setTags(tagsService.lambdaQuery()
-                .eq(Tags::getDeleteStatus, 0)
-                .list()
-                .stream()
+        List<Tags> allTags = tagsService.list();
+        List<Prioritys> allPriorities = prioritysService.list();
+        List<PtStatus> allStatuses = ptStatusService.list();
+
+        Map<String, String> tagNames = new HashMap<>();
+        for (Tags t : allTags) tagNames.put(t.getTagId(), t.getTagName());
+        Map<String, String> priorityNames = new HashMap<>();
+        for (Prioritys p : allPriorities) priorityNames.put(p.getPriorityId(), p.getPriorityName());
+        Map<String, String> statusNames = new HashMap<>();
+        for (PtStatus s : allStatuses) statusNames.put(s.getPtStatusId(), s.getPtStatusName());
+
+        data.setTags(allTags.stream()
+                .filter(t -> Integer.valueOf(0).equals(t.getDeleteStatus()))
                 .map(t -> new TagExport(t.getTagName()))
                 .collect(Collectors.toList()));
 
-        data.setPriorities(prioritysService.lambdaQuery()
-                .eq(Prioritys::getDeleteStatus, 0)
-                .list()
-                .stream()
+        data.setPriorities(allPriorities.stream()
+                .filter(p -> Integer.valueOf(0).equals(p.getDeleteStatus()))
                 .map(p -> new PriorityExport(p.getPriorityName(), p.getPriorityOrder()))
                 .collect(Collectors.toList()));
 
-        data.setStatuses(ptStatusService.lambdaQuery()
-                .eq(PtStatus::getDeleteStatus, 0)
-                .list()
-                .stream()
+        data.setStatuses(allStatuses.stream()
+                .filter(s -> Integer.valueOf(0).equals(s.getDeleteStatus()))
                 .map(s -> new StatusExport(s.getPtStatusName(), s.getPtStatusOrder(), s.getIsHistory()))
                 .collect(Collectors.toList()));
 
         data.setTasks(personalTaskService.list()
                 .stream()
-                .map(this::toTaskExport)
+                .map(t -> toTaskExport(t, tagNames, priorityNames, statusNames))
                 .collect(Collectors.toList()));
 
         data.setPeriodicTasks(periodicTaskService.lambdaQuery()
                 .eq(PeriodicTask::getDeleteStatus, 0)
                 .list()
                 .stream()
-                .map(this::toPeriodicTaskExport)
+                .map(p -> toPeriodicTaskExport(p, tagNames, priorityNames))
                 .collect(Collectors.toList()));
 
         return data;
     }
 
-    private TaskExport toTaskExport(PersonalTask task) {
+    private TaskExport toTaskExport(PersonalTask task,
+            Map<String, String> tagIdToName,
+            Map<String, String> priorityIdToName,
+            Map<String, String> statusIdToName) {
         TaskExport te = new TaskExport();
         te.setTitle(task.getTitle());
         te.setContent(task.getContent());
@@ -161,19 +177,19 @@ public class DataBackupService {
             for (String tagId : task.getTagId().split(",")) {
                 String trimmed = tagId.trim();
                 if (trimmed.isEmpty()) continue;
-                Tags tag = tagsService.getById(trimmed);
-                if (tag != null) tagNames.add(tag.getTagName());
+                String tagName = tagIdToName.get(trimmed);
+                if (tagName != null) tagNames.add(tagName);
             }
             te.setTagNames(tagNames);
         }
 
         if (task.getPriorityId() != null) {
-            Prioritys p = prioritysService.getById(task.getPriorityId());
-            if (p != null) te.setPriorityName(p.getPriorityName());
+            String priorityName = priorityIdToName.get(task.getPriorityId());
+            if (priorityName != null) te.setPriorityName(priorityName);
         }
         if (task.getPtStatusId() != null) {
-            PtStatus s = ptStatusService.getById(task.getPtStatusId());
-            if (s != null) te.setStatusName(s.getPtStatusName());
+            String statusName = statusIdToName.get(task.getPtStatusId());
+            if (statusName != null) te.setStatusName(statusName);
         }
         te.setDeadlineTime(task.getDeadlineTime());
         te.setCreatedTme(task.getCreatedTme());
@@ -183,17 +199,19 @@ public class DataBackupService {
         return te;
     }
 
-    private PeriodicTaskExport toPeriodicTaskExport(PeriodicTask pt) {
+    private PeriodicTaskExport toPeriodicTaskExport(PeriodicTask pt,
+            Map<String, String> tagIdToName,
+            Map<String, String> priorityIdToName) {
         PeriodicTaskExport pe = new PeriodicTaskExport();
         pe.setTitle(pt.getTitle());
         pe.setContent(pt.getContent());
         if (pt.getTagId() != null) {
-            Tags t = tagsService.getById(pt.getTagId());
-            if (t != null) pe.setTagName(t.getTagName());
+            String tagName = tagIdToName.get(pt.getTagId());
+            if (tagName != null) pe.setTagName(tagName);
         }
         if (pt.getPriorityId() != null) {
-            Prioritys p = prioritysService.getById(pt.getPriorityId());
-            if (p != null) pe.setPriorityName(p.getPriorityName());
+            String priorityName = priorityIdToName.get(pt.getPriorityId());
+            if (priorityName != null) pe.setPriorityName(priorityName);
         }
         pe.setCycleType(pt.getCycleType());
         pe.setWeeklyDay(pt.getWeeklyDay());
