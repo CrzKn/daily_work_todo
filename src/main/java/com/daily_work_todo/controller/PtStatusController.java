@@ -49,14 +49,42 @@ public class PtStatusController {
     private PersonalTaskService personalTaskService;
 
     /**
-     * 新增任务状态
+     * 新增任务状态。
+     * 名称与字典表唯一约束一致（含已软删除行），因此先按名称回查：
+     * 命中未删除行视为重名直接拒绝；命中已软删除行则恢复该行（ID 不变，历史任务的引用自动重新生效），
+     * 避免删除状态后同名状态永久不可重建。恢复后可能重新成为「排序最小」的默认状态，故校验不变量后再写库。
      */
     @PostMapping
     public boolean save(@RequestBody PtStatus ptStatus) {
-        // 新增时删除状态默认为 0（未删除）
+        String name = trimName(ptStatus.getPtStatusName());
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("任务状态名称不能为空");
+        }
+        PtStatus existing = ptStatusService.lambdaQuery().eq(PtStatus::getPtStatusName, name).one();
+        if (existing != null && !Integer.valueOf(1).equals(existing.getDeleteStatus())) {
+            throw new IllegalArgumentException("任务状态名称「" + name + "」已存在");
+        }
+        ptStatus.setPtStatusName(name);
+        // 新增/恢复时删除状态统一置为 0（未删除）
         ptStatus.setDeleteStatus(0);
+        if (existing != null) {
+            // 恢复沿用原行的排序与「视为已完成」，避免请求未携带时校验按 null 处理而漏掉不变量
+            ptStatus.setPtStatusId(existing.getPtStatusId());
+            if (ptStatus.getPtStatusOrder() == null) {
+                ptStatus.setPtStatusOrder(existing.getPtStatusOrder());
+            }
+            if (ptStatus.getIsHistory() == null) {
+                ptStatus.setIsHistory(existing.getIsHistory());
+            }
+        }
         ptStatusService.validateDefaultStatusNotHistory(ptStatus, null);
-        return ptStatusService.save(ptStatus);
+        if (existing == null) {
+            return ptStatusService.save(ptStatus);
+        }
+        if (!ptStatusService.updateById(ptStatus)) {
+            throw new IllegalStateException("恢复任务状态失败：状态可能已被并发修改，请刷新后重试");
+        }
+        return true;
     }
 
     /**
@@ -114,6 +142,20 @@ public class PtStatusController {
         PtStatus current = ptStatusService.getById(ptStatus.getPtStatusId());
         if (current == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "任务状态不存在或已被删除");
+        }
+        // 改名同样受唯一约束（含已软删除行）限制，先给出可读提示，避免只拿到数据库约束的通用报错
+        if (ptStatus.getPtStatusName() != null) {
+            String name = trimName(ptStatus.getPtStatusName());
+            if (name.isEmpty()) {
+                throw new IllegalArgumentException("任务状态名称不能为空");
+            }
+            ptStatus.setPtStatusName(name);
+            PtStatus sameName = ptStatusService.lambdaQuery().eq(PtStatus::getPtStatusName, name).one();
+            if (sameName != null && !sameName.getPtStatusId().equals(ptStatus.getPtStatusId())) {
+                throw new IllegalArgumentException(Integer.valueOf(1).equals(sameName.getDeleteStatus())
+                        ? "任务状态名称「" + name + "」已被已删除的同名状态占用，请更换名称"
+                        : "任务状态名称「" + name + "」已存在");
+            }
         }
         // 请求未携带的字段保持原值，校验按更新后的最终状态判断
         Integer nextIsHistory = ptStatus.getIsHistory() != null ? ptStatus.getIsHistory() : current.getIsHistory();
@@ -235,6 +277,11 @@ public class PtStatusController {
 
     private boolean isHistory(PtStatus status) {
         return Integer.valueOf(1).equals(status.getIsHistory());
+    }
+
+    /** 名称去首尾空白：与导入按名称匹配字典的口径一致 */
+    private static String trimName(String name) {
+        return name == null ? "" : name.trim();
     }
 
     /**
