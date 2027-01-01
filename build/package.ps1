@@ -1,14 +1,15 @@
 ﻿# Daily Work Todo 桌面版一键构建脚本
 # 流程：前端 build → 后端 package → jlink 裁剪 JRE → Electron 打包
 # 前提：JDK 17、Node 22+、jlink 可用
-# 用法：.\build\package.ps1 [-SkipFrontend] [-SkipBackend] [-SkipJRE] [-SkipElectron]
+# 用法：.\build\package.ps1 [-SkipFrontend] [-SkipBackend] [-SkipJRE] [-SkipElectron] [-JdkHome "D:\jdk-17"]
 
 # ========== 可选跳过开关 ==========
 param(
     [switch]$SkipFrontend,
     [switch]$SkipBackend,
     [switch]$SkipJRE,
-    [switch]$SkipElectron
+    [switch]$SkipElectron,
+    [string]$JdkHome
 )
 
 $ErrorActionPreference = "Stop"
@@ -68,8 +69,9 @@ if (-not $SkipJRE) {
     Push-Location "$ProjectRoot\desktop"
     try {
         # 直接调用已有的 build-jre.ps1，避免重复维护 jlink 模块列表
-        & "$PSScriptRoot\..\desktop\build-jre.ps1"
-        if ($LASTEXITCODE -ne 0) { throw "jlink 失败" }
+        # JDK 定位：-JdkHome → JAVA_HOME → PATH 中的 jlink → 常见安装目录（见 desktop/build-jre.ps1）
+        & "$PSScriptRoot\..\desktop\build-jre.ps1" -JdkHome $JdkHome
+        if ($LASTEXITCODE -ne 0) { throw "jlink 失败（请检查 desktop/build-jre.ps1 输出的 JDK 提示）" }
     } finally {
         Pop-Location
     }

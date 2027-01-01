@@ -263,11 +263,12 @@ cd ..
 
 ## 构建桌面版（exe）
 
-前提：Windows x64、JDK 17（含 `jlink`）、Node 22+。一键构建：
+前提：Windows x64、JDK 17+（含 `jlink`，脚本自动探测，可用 `-JdkHome` 显式指定）、Node 22+。一键构建：
 
 ```powershell
 .\build\package.ps1                # 前端 build → 后端 package → jlink → Electron 打包
 .\build\package.ps1 -SkipFrontend  # 已完成步骤可跳过（-SkipBackend / -SkipJRE / -SkipElectron）
+.\build\package.ps1 -SkipFrontend -SkipBackend -SkipElectron -JdkHome "D:\jdk-21"  # 指定裁剪 JRE 用的 JDK
 ```
 
 分步执行：
@@ -279,7 +280,7 @@ npm.cmd run build
 cd ..
 .\mvnw.cmd clean package -DskipTests
 cd desktop
-.\build-jre.ps1                    # 裁剪内嵌 JRE，JDK 路径写在脚本顶部
+.\build-jre.ps1                    # 裁剪内嵌 JRE，自动探测 JDK 17+（可用 -JdkHome 指定）
 $env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
 $env:ELECTRON_BUILDER_BINARIES_MIRROR = "https://npmmirror.com/mirrors/electron-builder-binaries/"
 npm.cmd install --registry=https://registry.npmmirror.com
@@ -291,6 +292,7 @@ npx.cmd electron-builder --win --x64
 注意事项：
 
 - `jlink` 输出参数是 `--output`（不是 `--dest`）；`java.beans` 在 JDK 17 已并入 `java.base`，不要单独列出。
+- JDK 探测顺序：`-JdkHome` → `JAVA_HOME` → PATH 中的 `jlink` → 常见安装目录（`Program Files\Java`、Eclipse Adoptium、Microsoft、Zulu、Amazon Corretto、`%LOCALAPPDATA%\Programs\Eclipse Adoptium`）；候选必须含 `bin\jlink.exe` 且 `release` 中 `JAVA_VERSION >= 17`，全不命中时脚本列出已尝试路径与三种解决方式并以退出码 1 结束。JDK 21+ 自动改用 `--compress zip-6`。
 - Electron zip 若未完整解压（`node_modules\electron\dist` 下无 `electron.exe`），用 PowerShell `Expand-Archive` 从 `%LOCALAPPDATA%\electron\Cache` 手动解压；`electron-builder.yml` 已配置 `electronDownload.mirror`，缺失会从 GitHub 下载超时。
 
 ## 定时任务与配置
