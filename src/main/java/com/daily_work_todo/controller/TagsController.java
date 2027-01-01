@@ -22,6 +22,9 @@ import java.util.List;
 @RequestMapping("/tags")
 public class TagsController {
 
+    /** 页码上限：避免超大 OFFSET 拖慢查询，同时防止 (page-1)*size 乘法溢出 */
+    private static final long MAX_PAGE = 100_000L;
+
     @Autowired
     private TagsService tagsService;
 
@@ -98,7 +101,7 @@ public class TagsController {
     @GetMapping("/page")
     public PageResult<Tags> page(@RequestParam(defaultValue = "1") long page,
                                  @RequestParam(defaultValue = "10") long size) {
-        long normalizedPage = Math.max(1, page);
+        long normalizedPage = Math.min(Math.max(1, page), MAX_PAGE);
         long normalizedSize = Math.min(100, Math.max(1, size));
         long total = tagsService.lambdaQuery()
                 .eq(Tags::getDeleteStatus, 0)

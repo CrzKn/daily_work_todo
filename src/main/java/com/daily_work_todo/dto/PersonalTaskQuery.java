@@ -16,6 +16,9 @@ import java.util.List;
 @Data
 public class PersonalTaskQuery {
 
+    /** 页码上限：避免超大 OFFSET 拖慢查询，同时防止 (page-1)*size 乘法溢出 */
+    private static final long MAX_PAGE = 100_000L;
+
     /** 关键字，匹配任务标题或内容 */
     private String keyword;
 
@@ -67,7 +70,10 @@ public class PersonalTaskQuery {
     private List<String> tagIds;
 
     public long normalizedPage() {
-        return page == null || page < 1 ? 1 : page;
+        if (page == null || page < 1) {
+            return 1;
+        }
+        return Math.min(page, MAX_PAGE);
     }
 
     public long normalizedSize() {
