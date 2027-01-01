@@ -51,6 +51,18 @@ auto-archive:
   # 看板/历史读接口触发归档的最小间隔（秒），避免多列并发请求重复全量扫描
   throttle-seconds: 60
 
+backup:
+  # 是否启用每日自动备份（关闭后仅保留手动导出与导入前自动备份）
+  enabled: true
+  # 每日自动备份时机，位于周期生成(00:05)、自动归档(00:10)之后，通知清理(00:30)之前
+  cron: 0 20 0 * * ?
+  # 每日备份（auto-yyyy-MM-dd.json）保留份数，小于等于 0 表示不清理
+  retain-count: 7
+  # 覆盖导入/备份恢复前自动备份保留份数，小于等于 0 表示不清理
+  retain-pre-import: 10
+  # 每月留存一份 auto 快照（monthly-yyyy-MM.json）的保留份数，0 表示关闭月度留存
+  retain-monthly: 12
+
 logging:
   level:
     com.daily_work_todo.mapper: info

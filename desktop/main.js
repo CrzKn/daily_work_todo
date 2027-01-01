@@ -228,6 +228,14 @@ function createTray() {
   const menu = Menu.buildFromTemplate([
     { label: '打开窗口', click: () => { if (mainWindow) mainWindow.show() } },
     { label: '打开数据目录', click: () => { require('electron').shell.openPath(app.getPath('userData')) } },
+    {
+      label: '打开备份目录',
+      click: () => {
+        const dir = path.join(getDataDir(), 'backup')
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+        require('electron').shell.openPath(dir)
+      }
+    },
     { type: 'separator' },
     { label: '退出', click: () => { app.isQuitting = true; app.quit() } }
   ])
@@ -285,8 +293,9 @@ async function start() {
 
 // ─── 退出清理 ───────────────────────────────────────────────────
 // Electron 不会等待 async 的 before-quit 处理器执行完就退出进程，
-// 必须 preventDefault 暂停退出，等备份与杀后端完成后再重新 app.quit()，
-// 否则后端 java.exe 会被遗留
+// 必须 preventDefault 暂停退出，等杀后端完成后再重新 app.quit()，
+// 否则后端 java.exe 会被遗留。
+// 数据备份由后端每日 00:20 的定时任务负责（写入 data/backup），退出流程不再做任何 IO
 let quitCleanupStarted = false
 let quitCleanupDone = false
 
@@ -298,22 +307,10 @@ app.on('before-quit', async (event) => {
   if (quitCleanupStarted) return       // 清理进行中：忽略重复触发的退出请求
   quitCleanupStarted = true
 
-  // 1) 退出前尝试备份
-  if (backendPort) {
-    try {
-      await new Promise((resolve) => {
-        http.get({
-          hostname: '127.0.0.1', port: backendPort, path: '/api/data/export',
-          timeout: 3000
-        }, () => resolve()).on('error', () => resolve())
-      })
-    } catch (e) { /* 备份失败不阻塞退出 */ }
-  }
-
-  // 2) 杀后端进程
+  // 1) 杀后端进程
   await killBackend()
 
-  // 3) 清理完成，重新触发退出（再次进入 before-quit 时直接放行）
+  // 2) 清理完成，重新触发退出（再次进入 before-quit 时直接放行）
   quitCleanupDone = true
   app.quit()
 })

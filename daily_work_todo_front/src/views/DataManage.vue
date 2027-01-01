@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 
 const BASE_URL = '/api'
 
@@ -97,6 +97,103 @@ async function handleImport() {
     importing.value = false
   }
 }
+
+// 自动备份相关
+const backups = ref([])
+const backupDir = ref('')
+const backupRetain = ref(7)
+const backupRetainMonthly = ref(12)
+const backupsLoading = ref(false)
+const backupError = ref('')
+const restoring = ref('')
+const restoreMessage = ref('')
+// 备份列表默认展开，可折叠起来只看标题
+const backupExpanded = ref(true)
+const openingDir = ref(false)
+
+async function loadBackups() {
+  backupsLoading.value = true
+  backupError.value = ''
+  try {
+    const res = await fetch(BASE_URL + '/data/backups')
+    if (!res.ok) throw new Error(`读取备份列表失败(${res.status})`)
+    const data = await res.json()
+    backups.value = data.files || []
+    backupDir.value = data.dir || ''
+    backupRetain.value = data.retainCount ?? 7
+    backupRetainMonthly.value = data.retainMonthly ?? 12
+  } catch (e) {
+    backupError.value = e.message || '读取备份列表失败'
+  } finally {
+    backupsLoading.value = false
+  }
+}
+
+onMounted(loadBackups)
+
+async function handleRestore(file) {
+  const ok = window.confirm(
+    `将从备份「${file.fileName}」恢复数据：\n` +
+    '· 当前全部任务和周期规则会被清空，并按该备份重建（任务与规则会分配新 ID）；\n' +
+    '· 标签、优先级、状态只按名称合并，不会被删除或回滚；\n' +
+    '· 截止/逾期/周期提醒会清空并按重建后的任务重新生成；\n' +
+    '· 恢复前会自动把当前数据再备份一份（pre-restore-*.json）。\n' +
+    '确定继续吗？'
+  )
+  if (!ok) return
+  restoring.value = file.fileName
+  backupError.value = ''
+  restoreMessage.value = ''
+  try {
+    const res = await fetch(BASE_URL + '/data/backups/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: file.fileName }),
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(data.message || `恢复失败(${res.status})`)
+    }
+    const result = await res.json()
+    restoreMessage.value = `已从 ${file.fileName} 恢复：任务 ${result.tasksSuccess} 条，周期规则 ${result.periodicTasksSuccess} 条`
+    // 恢复后可继续通过手动导入的列表核对结果
+    importResult.value = null
+    await loadBackups()
+  } catch (e) {
+    backupError.value = e.message || '恢复失败'
+  } finally {
+    restoring.value = ''
+  }
+}
+
+async function openBackupDir() {
+  openingDir.value = true
+  backupError.value = ''
+  try {
+    const res = await fetch(BASE_URL + '/data/backups/openDir', { method: 'POST' })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new Error(data.message || `打开备份目录失败(${res.status})`)
+    }
+  } catch (e) {
+    backupError.value = e.message || '打开备份目录失败'
+  } finally {
+    openingDir.value = false
+  }
+}
+
+function formatBackupTime(value) {
+  if (value == null) return '-'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return '-'
+  return d.toLocaleString('zh-CN', { hour12: false })
+}
+
+function formatBackupSize(bytes) {
+  if (!bytes) return '0 KB'
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
+  return (bytes / 1024 / 1024).toFixed(1) + ' MB'
+}
 </script>
 
 <template>
@@ -122,6 +219,71 @@ async function handleImport() {
         </button>
       </div>
       <p v-if="exportError" class="error">{{ exportError }}</p>
+    </section>
+
+    <!-- 自动备份区域 -->
+    <section class="section">
+      <div class="section-head">
+        <h3 class="section-title">自动备份</h3>
+        <button
+          type="button"
+          class="section-toggle"
+          :title="backupExpanded ? '收起备份列表' : '展开备份列表'"
+          @click="backupExpanded = !backupExpanded"
+        >
+          {{ backupExpanded ? '收起' : '展开' }}
+        </button>
+      </div>
+
+      <p class="section-desc">
+        程序每天 <strong>00:20</strong> 自动把全部数据备份到数据目录的 <code>backup</code> 子目录
+        （文件名 <code>auto-YYYY-MM-DD.json</code>），保留最近 {{ backupRetain }} 份；
+        另外每月留存一份 <code>monthly-YYYY-MM.json</code>，共保留 {{ backupRetainMonthly }} 份，
+        误删可回溯近一年。当天没运行过时会在下次启动补一份。桌面版可在托盘菜单「打开备份目录」直接查看。
+      </p>
+      <div v-if="backupDir" class="backup-dir-row">
+        <span class="backup-dir">备份目录：{{ backupDir }}</span>
+        <button type="button" class="link-btn" :disabled="openingDir" @click="openBackupDir">
+          {{ openingDir ? '打开中…' : '打开文件夹' }}
+        </button>
+      </div>
+
+      <div v-show="backupExpanded" class="backup-body">
+        <div class="section-actions">
+          <button type="button" class="btn btn-ghost" :disabled="backupsLoading" @click="loadBackups">
+            <span v-if="backupsLoading">读取中…</span>
+            <span v-else>刷新列表</span>
+          </button>
+        </div>
+
+        <p v-if="backupError" class="error">{{ backupError }}</p>
+        <p v-if="restoreMessage" class="restore-ok">{{ restoreMessage }}</p>
+
+        <div v-if="backups.length" class="backup-table">
+          <div class="backup-row backup-head">
+            <span>文件名</span>
+            <span>时间</span>
+            <span>大小</span>
+            <span>任务</span>
+            <span></span>
+          </div>
+          <div v-for="b in backups" :key="b.fileName" class="backup-row">
+            <span class="backup-name" :title="b.fileName">{{ b.fileName }}</span>
+            <span class="backup-muted">{{ formatBackupTime(b.lastModified) }}</span>
+            <span class="backup-muted">{{ formatBackupSize(b.sizeBytes) }}</span>
+            <span class="backup-muted">{{ b.taskCount == null ? '-' : b.taskCount }}</span>
+            <button
+              type="button"
+              class="link-btn"
+              :disabled="restoring === b.fileName"
+              @click="handleRestore(b)"
+            >
+              {{ restoring === b.fileName ? '恢复中…' : '恢复' }}
+            </button>
+          </div>
+        </div>
+        <p v-else-if="!backupsLoading" class="backup-empty">暂无备份文件，程序每天 00:20 完成首次备份后会显示在这里</p>
+      </div>
     </section>
 
     <!-- 导入区域 -->
@@ -260,6 +422,35 @@ async function handleImport() {
   margin: 0 0 8px;
 }
 
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.section-head .section-title {
+  margin: 0;
+}
+
+.section-toggle {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--accent);
+  background: transparent;
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.section-toggle:hover {
+  background: var(--accent-soft);
+}
+
 .section-desc {
   font-size: 13px;
   color: var(--text-muted);
@@ -310,6 +501,106 @@ async function handleImport() {
   font-size: 13px;
   color: var(--error-text);
   margin: 8px 0 0;
+}
+
+.btn-ghost {
+  background: var(--bg-muted);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+.backup-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+
+.backup-dir {
+  font-size: 12px;
+  color: var(--text-faint);
+  word-break: break-all;
+}
+
+.backup-dir-row .link-btn {
+  margin-left: 0;
+  flex: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.backup-dir-row .link-btn:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.restore-ok {
+  font-size: 13px;
+  color: var(--success-text);
+  margin: 8px 0 0;
+}
+
+.backup-table {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.backup-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2.2fr) 1.6fr 0.7fr 0.5fr 76px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  border-top: 1px solid var(--border-weak);
+}
+
+.backup-row:first-child {
+  border-top: none;
+}
+
+.backup-head {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.backup-name {
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.backup-muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.backup-row .link-btn {
+  margin-left: 0;
+  justify-self: end;
+}
+
+.backup-row .link-btn:disabled {
+  color: var(--text-faint);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.backup-empty {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin: 12px 0 0;
 }
 
 .mode-picker {
