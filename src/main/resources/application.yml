@@ -1,8 +1,15 @@
 server:
   port: ${DWT_PORT:38080}
   address: 127.0.0.1
+  # 优雅停机：先停止接收新请求，等在途请求处理完再关闭上下文，
+  # 使 HikariCP 正常关闭、H2 执行 checkpoint 后落盘
+  shutdown: graceful
 
 spring:
+  lifecycle:
+    # 单个停机阶段最长等待时间，必须小于 desktop/main.js 的 GRACEFUL_WAIT_MS(12s)，
+    # 否则收尾阶段结束前就会被桌面壳强制 taskkill
+    timeout-per-shutdown-phase: 8s
   datasource:
     driver-class-name: org.h2.Driver
     url: jdbc:h2:file:${DWT_DATA_DIR:./data}/dwt;MODE=MySQL;DATABASE_TO_LOWER=TRUE

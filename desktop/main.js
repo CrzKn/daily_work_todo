@@ -101,13 +101,19 @@ function startBackend(port) {
     `-Dlogging.file.path=${logsDir}`,
     `-jar`, jar,
     `--server.port=${port}`,
-    `--server.address=127.0.0.1`
+    `--server.address=127.0.0.1`,
+    // Spring 程序参数必须放在 -jar 之后，放到 -jar 之前会被 JVM 当成非法 VM 选项直接启动失败
+    `--dwt.shutdown.watch-stdin=true`
   ]
 
+  // stdin 必须为 pipe：退出时关闭 stdin 让后端读到 EOF，触发 Spring 上下文优雅关闭
   backendProcess = spawn(java, args, {
     windowsHide: true,
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['pipe', 'pipe', 'pipe']
   })
+
+  // stdin 仅作停机信号通道，后端不会回写，吞掉 EPIPE 避免未捕获异常
+  backendProcess.stdin.on('error', () => {})
 
   backendProcess.stdout.on('data', (buf) => {
     const line = buf.toString().trim()
@@ -158,24 +164,44 @@ function waitForBackend(port) {
   })
 }
 
-// ─── 杀后端进程 ──────────────────────────────────────────────────
+// ─── 关闭后端进程（优雅优先，强制兜底） ─────────────────────────
+// Windows 没有 SIGTERM，process.kill() 与 taskkill 都是 TerminateProcess 硬杀，
+// 无法触发 Spring shutdown hook 与 H2 checkpoint，因此优雅路径走 stdin EOF
+const GRACEFUL_WAIT_MS = 12_000   // 必须大于后端 spring.lifecycle.timeout-per-shutdown-phase(8s)
+
 function killBackend() {
   return new Promise((resolve) => {
-    if (!backendProcess) return resolve()
+    const proc = backendProcess
+    if (!proc || proc.exitCode !== null) {
+      backendProcess = null
+      return resolve()
+    }
 
-    const pid = backendProcess.pid
-    // 先温和 kill
-    try { backendProcess.kill() } catch (e) {}
+    const pid = proc.pid
+    let settled = false
+    let timer = null
 
-    // 兜底：taskkill /T /F 树杀
-    exec(`taskkill /PID ${pid} /T /F`, { windowsHide: true }, (err) => {
-      if (err) console.warn('taskkill failed:', err.message)
+    const finish = (reason) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      console.log(`[backend] shutdown done (${reason}) pid=${pid}`)
       backendProcess = null
       resolve()
-    })
+    }
 
-    // 超时兜底
-    setTimeout(() => { backendProcess = null; resolve() }, 3000)
+    // 1) 优雅停机：关闭 stdin → 后端读到 EOF → 关闭 Spring 上下文（H2 checkpoint 落盘）
+    proc.once('exit', () => finish('graceful'))
+    try { proc.stdin.end() } catch (e) { console.warn('close stdin failed:', e.message) }
+
+    // 2) 兜底：超时强制树杀
+    timer = setTimeout(() => {
+      console.warn(`[backend] graceful shutdown timeout ${GRACEFUL_WAIT_MS}ms, force kill pid=${pid}`)
+      exec(`taskkill /PID ${pid} /T /F`, { windowsHide: true }, (err) => {
+        if (err) console.warn('taskkill failed:', err.message)
+        finish('forced')
+      })
+    }, GRACEFUL_WAIT_MS)
   })
 }
 
