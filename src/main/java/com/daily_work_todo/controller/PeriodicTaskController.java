@@ -1,6 +1,6 @@
 package com.daily_work_todo.controller;
 
-import com.daily_work_todo.common.CronExpressionUtils;
+import com.daily_work_todo.common.PeriodicRuleValidator;
 import com.daily_work_todo.dto.PageResult;
 import com.daily_work_todo.dto.PeriodicTaskQuery;
 import com.daily_work_todo.entity.PeriodicTask;
@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 import java.util.Date;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -24,11 +23,9 @@ import java.util.UUID;
 @RequestMapping("/periodicTask")
 public class PeriodicTaskController {
 
-    private static final String CYCLE_DAILY = "DAILY";
     private static final String CYCLE_WEEKLY = "WEEKLY";
     private static final String CYCLE_MONTHLY = "MONTHLY";
     private static final String CYCLE_CRON = "CRON";
-    private static final Set<String> CYCLE_TYPES = Set.of(CYCLE_DAILY, CYCLE_WEEKLY, CYCLE_MONTHLY, CYCLE_CRON);
 
     @Autowired
     private PeriodicTaskService periodicTaskService;
@@ -229,29 +226,13 @@ public class PeriodicTaskController {
     }
 
     /**
-     * 逐项校验并抛出带具体原因的异常（统一错误协议：成功返回 true，失败抛 4xx）
+     * 逐项校验并抛出带具体原因的异常（统一错误协议：成功返回 true，失败抛 4xx）。
+     * 规则定义与数据导入共用 PeriodicRuleValidator，避免两条入口的校验口径分裂。
      */
     private void validateOrThrow(PeriodicTask rule) {
-        if (rule.getTitle() == null || rule.getTitle().isEmpty()) {
-            throw new IllegalArgumentException("周期任务标题不能为空");
-        }
-        if (rule.getStartDate() == null) {
-            throw new IllegalArgumentException("周期任务起始日期不能为空");
-        }
-        if (rule.getCycleType() == null || !CYCLE_TYPES.contains(rule.getCycleType())) {
-            throw new IllegalArgumentException("周期类型不合法，仅支持 DAILY / WEEKLY / MONTHLY / CRON");
-        }
-        if (CYCLE_WEEKLY.equals(rule.getCycleType())
-                && (rule.getWeeklyDay() == null || rule.getWeeklyDay() < 1 || rule.getWeeklyDay() > 7)) {
-            throw new IllegalArgumentException("每周执行日必须在 1-7 之间");
-        }
-        if (CYCLE_MONTHLY.equals(rule.getCycleType())
-                && (rule.getMonthlyDay() == null || rule.getMonthlyDay() < 1 || rule.getMonthlyDay() > 31)) {
-            throw new IllegalArgumentException("每月执行日必须在 1-31 之间");
-        }
-        if (CYCLE_CRON.equals(rule.getCycleType())
-                && CronExpressionUtils.parse(rule.getCronExpression()) == null) {
-            throw new IllegalArgumentException("cron 表达式无效");
+        String error = PeriodicRuleValidator.check(rule);
+        if (error != null) {
+            throw new IllegalArgumentException(error);
         }
     }
 }

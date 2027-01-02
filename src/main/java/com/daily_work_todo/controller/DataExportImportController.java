@@ -1,6 +1,7 @@
 package com.daily_work_todo.controller;
 
 import com.daily_work_todo.common.AppTime;
+import com.daily_work_todo.common.PeriodicRuleValidator;
 import com.daily_work_todo.dto.BackupOverview;
 import com.daily_work_todo.dto.DataExportDtos.*;
 import com.daily_work_todo.entity.*;
@@ -603,12 +604,20 @@ public class DataExportImportController {
             }
         }
 
-        pt.setCycleType(pe.getCycleType());
+        // 与新建/修改接口的 normalize 对齐：周期类型与 cron 去首尾空格，避免「 DAILY」这类脏值绕过校验后永不触发
+        pt.setCycleType(pe.getCycleType() == null ? null : pe.getCycleType().trim());
         pt.setWeeklyDay(pe.getWeeklyDay());
         pt.setMonthlyDay(pe.getMonthlyDay());
-        pt.setCronExpression(pe.getCronExpression());
+        pt.setCronExpression(pe.getCronExpression() == null ? null : pe.getCronExpression().trim());
         pt.setStartDate(pe.getStartDate() != null ? pe.getStartDate() : AppTime.today());
         pt.setEnableStatus(pe.getEnableStatus() != null ? pe.getEnableStatus() : 1);
+
+        // 与接口层共用规则定义校验：非法周期类型 / 越界执行日 / 非法 cron 一律拒绝入库，
+        // 否则规则写入后 nextFireDate 恒为 null，永不生成任务且用户无感知
+        String invalid = PeriodicRuleValidator.check(pt);
+        if (invalid != null && !rejectPrecheck(label + invalid, overwrite, result)) {
+            return null;
+        }
 
         // 重置运行时状态——这些是源设备的执行记录，新设备应该从今天开始重新生成
         pt.setLastGenerateDate(null);
