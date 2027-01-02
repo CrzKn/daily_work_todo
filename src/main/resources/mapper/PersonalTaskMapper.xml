@@ -132,6 +132,23 @@
         LIMIT #{limit} OFFSET #{offset}
     </select>
 
+    <!-- 截止提醒扫描候选：范围条件下推到 SQL，归档/已完成任务不再进入结果集，
+         再按 pt_id keyset 分批，扫描成本只与活跃未完成任务规模相关 -->
+    <select id="selectDeadlineScanBatch" resultMap="BaseResultMap">
+        SELECT t.pt_id, t.title, t.deadline_time
+        FROM personal_task t
+        WHERE t.deadline_time IS NOT NULL
+          AND t.deadline_time &lt;= #{soon}
+          AND t.archived_time IS NULL
+          AND (t.pt_status_id IS NULL OR t.pt_status_id NOT IN (
+                SELECT s.pt_status_id FROM pt_status s WHERE s.is_history = 1))
+        <if test="lastPtId != null and lastPtId != ''">
+          AND t.pt_id &gt; #{lastPtId}
+        </if>
+        ORDER BY t.pt_id
+        LIMIT #{limit}
+    </select>
+
     <!-- 新增、按主键删除/更新/查询均使用 MyBatis-Plus BaseMapper 内置实现， -->
     <!-- 此处不再定义 insert、deleteById、updateById、selectById，以免覆盖内置方法导致参数名冲突（et） -->
 

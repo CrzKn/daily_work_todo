@@ -6,6 +6,7 @@ import com.daily_work_todo.entity.PersonalTask;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -40,4 +41,16 @@ public interface PersonalTaskMapper extends BaseMapper<PersonalTask> {
     List<PersonalTask> selectHistoryTasks(@Param("q") PersonalTaskQuery query,
                                           @Param("offset") long offset,
                                           @Param("limit") long limit);
+
+    /**
+     * 截止提醒扫描候选：有截止时间、到期时间不晚于 soon、未归档、状态不属于 is_history=1，
+     * 按主键 keyset 分批返回（只取 pt_id/title/deadline_time），避免历史积压导致全量加载
+     *
+     * @param soon     扫描上界（当前时间 + 24 小时）
+     * @param lastPtId 上一批最后一条主键，首批传 null
+     * @param limit    单批条数
+     */
+    List<PersonalTask> selectDeadlineScanBatch(@Param("soon") Date soon,
+                                               @Param("lastPtId") String lastPtId,
+                                               @Param("limit") int limit);
 }

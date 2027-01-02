@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS personal_task (
 );
 
 CREATE INDEX IF NOT EXISTS idx_pt_status ON personal_task (pt_status_id);
+CREATE INDEX IF NOT EXISTS idx_pt_deadline ON personal_task (deadline_time);
 
 CREATE TABLE IF NOT EXISTS periodic_task (
     periodic_task_id VARCHAR(32) NOT NULL,

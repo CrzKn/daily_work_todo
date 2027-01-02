@@ -5,11 +5,9 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.daily_work_todo.common.AppTime;
 import com.daily_work_todo.entity.Notification;
 import com.daily_work_todo.entity.PersonalTask;
-import com.daily_work_todo.entity.PtStatus;
 import com.daily_work_todo.mapper.NotificationMapper;
+import com.daily_work_todo.mapper.PersonalTaskMapper;
 import com.daily_work_todo.service.NotificationService;
-import com.daily_work_todo.service.PersonalTaskService;
-import com.daily_work_todo.service.PtStatusService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -18,11 +16,12 @@ import org.springframework.stereotype.Service;
 import java.text.SimpleDateFormat;
 import java.util.Collection;
 import java.util.Date;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
-import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -41,33 +40,39 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     private static final int MAX_LIST_SIZE = 100;
     /** 批量删除截止类通知时单条 SQL 内允许拼接的任务数上限 */
     private static final int CLEAR_BATCH_SIZE = 100;
+    /** 截止扫描单批加载条数：keyset 分页，避免一次性加载历史积压 */
+    private static final int SCAN_BATCH_SIZE = 500;
+    /** 单轮扫描最多处理的批次数，异常数据兜底，避免无限循环 */
+    private static final int SCAN_MAX_BATCHES = 100;
     private static final String DATE_PATTERN = "yyyy-MM-dd HH:mm";
 
     @Autowired
-    private PersonalTaskService personalTaskService;
-
-    @Autowired
-    private PtStatusService ptStatusService;
+    private PersonalTaskMapper personalTaskMapper;
 
     @Override
     public int createIfAbsent(String type, String title, String content, String bizKey) {
         if (bizKey != null && lambdaQuery().eq(Notification::getBizKey, bizKey).exists()) {
             return 0;
         }
-        Notification notification = new Notification();
-        notification.setNotificationId(UUID.randomUUID().toString().replace("-", ""));
-        notification.setType(type);
-        notification.setTitle(title);
-        notification.setContent(content);
-        notification.setBizKey(bizKey);
-        notification.setReadStatus(0);
-        notification.setCreatedTime(new Date());
+        Notification notification = buildNotification(type, title, content, bizKey);
         try {
             return save(notification) ? 1 : 0;
         } catch (DuplicateKeyException e) {
             // 并发扫描时另一线程已插入相同 biz_key，按已存在处理
             return 0;
         }
+    }
+
+    /** 构建待写入的通知实体，主键交由 @TableId(ASSIGN_UUID) 生成 */
+    private Notification buildNotification(String type, String title, String content, String bizKey) {
+        Notification notification = new Notification();
+        notification.setType(type);
+        notification.setTitle(title);
+        notification.setContent(content);
+        notification.setBizKey(bizKey);
+        notification.setReadStatus(0);
+        notification.setCreatedTime(new Date());
+        return notification;
     }
 
     @Override
@@ -144,47 +149,82 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
     }
 
     /**
-     * 扫描范围：有截止时间且截止时间在 24 小时内或已过期的未归档任务。
+     * 截止提醒扫描。
+     * 扫描范围全部下推到 SQL：有截止时间、截止时间不晚于当前时间 + 24h、未归档（archived_time 为空）、
+     * 状态不属于 is_history=1。已归档/已完成任务不再进入结果集，候选集合不会随归档历史单调增长。
+     * 按主键 keyset 分批读取，每批用一次 IN 查出已存在的业务键、只为缺失项写入，
+     * 替代原先「全量 list + 每任务一次 exists」的扫描方式。
      * 去重键包含任务 ID、通知类型与截止时间，截止时间调整后会生成新的提醒。
      */
     @Override
     public int scanDeadlineNotifications() {
         Date now = new Date();
         Date soon = new Date(now.getTime() + SOON_WINDOW_MILLIS);
-        List<PersonalTask> tasks = personalTaskService.lambdaQuery()
-                .isNotNull(PersonalTask::getDeadlineTime)
-                .le(PersonalTask::getDeadlineTime, soon)
-                .list();
-        if (tasks.isEmpty()) {
-            return 0;
-        }
-        Set<String> historyStatusIds = historyStatusIds();
         SimpleDateFormat formatter = new SimpleDateFormat(DATE_PATTERN);
         // 通知正文里的时间按业务时区格式化，避免与界面展示的时间口径不一致
         formatter.setTimeZone(TimeZone.getTimeZone(AppTime.ZONE));
         int created = 0;
-        for (PersonalTask task : tasks) {
-            // 已进入历史状态的视为已完成，不再提醒
-            if (task.getPtStatusId() != null && historyStatusIds.contains(task.getPtStatusId())) {
-                continue;
+        String lastPtId = null;
+        for (int round = 0; round < SCAN_MAX_BATCHES; round++) {
+            List<PersonalTask> batch = personalTaskMapper.selectDeadlineScanBatch(soon, lastPtId, SCAN_BATCH_SIZE);
+            if (batch.isEmpty()) {
+                break;
             }
-            Date deadline = task.getDeadlineTime();
-            boolean overdue = deadline.before(now);
-            String taskTitle = task.getTitle() == null || task.getTitle().isEmpty() ? "未命名任务" : task.getTitle();
-            String type = overdue ? TYPE_OVERDUE : TYPE_DEADLINE_SOON;
-            String title = overdue ? "任务已逾期" : "任务即将到期";
-            String content = overdue
-                    ? "任务「" + taskTitle + "」已于 " + formatter.format(deadline) + " 逾期"
-                    : "任务「" + taskTitle + "」将在 " + formatter.format(deadline) + " 到期";
-            String bizKey = type + ":" + task.getPtId() + ":" + deadline.getTime();
-            try {
-                created += createIfAbsent(type, title, content, bizKey);
-            } catch (Exception e) {
-                log.warn("写入截止提醒失败，任务 {}，业务键 {}", task.getPtId(), bizKey, e);
+            created += saveDeadlineNotifications(batch, now, formatter);
+            if (batch.size() < SCAN_BATCH_SIZE) {
+                break;
+            }
+            lastPtId = batch.get(batch.size() - 1).getPtId();
+            if (round == SCAN_MAX_BATCHES - 1) {
+                log.warn("截止日期提醒扫描达到单轮批次上限 {}，剩余任务留待下一轮", SCAN_MAX_BATCHES);
             }
         }
         if (created > 0) {
             log.info("截止日期提醒扫描完成，新增 {} 条通知", created);
+        }
+        return created;
+    }
+
+    /**
+     * 为一批候选任务写入缺失的截止类通知：
+     * 批内先按业务键去重，再一次性查出已存在的键，只为缺失项 insert，避免逐任务点查。
+     */
+    private int saveDeadlineNotifications(List<PersonalTask> batch, Date now, SimpleDateFormat formatter) {
+        Map<String, Notification> pending = new LinkedHashMap<>();
+        for (PersonalTask task : batch) {
+            Date deadline = task.getDeadlineTime();
+            boolean overdue = deadline.before(now);
+            String type = overdue ? TYPE_OVERDUE : TYPE_DEADLINE_SOON;
+            String taskTitle = task.getTitle() == null || task.getTitle().isEmpty() ? "未命名任务" : task.getTitle();
+            String content = overdue
+                    ? "任务「" + taskTitle + "」已于 " + formatter.format(deadline) + " 逾期"
+                    : "任务「" + taskTitle + "」将在 " + formatter.format(deadline) + " 到期";
+            String bizKey = type + ":" + task.getPtId() + ":" + deadline.getTime();
+            pending.computeIfAbsent(bizKey, key -> buildNotification(type,
+                    overdue ? "任务已逾期" : "任务即将到期", content, key));
+        }
+        if (pending.isEmpty()) {
+            return 0;
+        }
+        Set<String> existing = baseMapper.selectObjs(Wrappers.<Notification>lambdaQuery()
+                        .select(Notification::getBizKey)
+                        .in(Notification::getBizKey, pending.keySet()))
+                .stream()
+                .filter(Objects::nonNull)
+                .map(String::valueOf)
+                .collect(Collectors.toSet());
+        int created = 0;
+        for (Map.Entry<String, Notification> entry : pending.entrySet()) {
+            if (existing.contains(entry.getKey())) {
+                continue;
+            }
+            try {
+                created += save(entry.getValue()) ? 1 : 0;
+            } catch (DuplicateKeyException e) {
+                // 并发扫描（启动/定时/手动）下另一线程已插入相同 biz_key，按已存在处理
+            } catch (Exception e) {
+                log.warn("写入截止提醒失败，业务键 {}", entry.getKey(), e);
+            }
         }
         return created;
     }
@@ -234,17 +274,5 @@ public class NotificationServiceImpl extends ServiceImpl<NotificationMapper, Not
                     }));
         }
         return deleted;
-    }
-
-    /**
-     * 视为已完成的状态集合，用于排除已完成任务
-     */
-    private Set<String> historyStatusIds() {
-        return ptStatusService.lambdaQuery()
-                .eq(PtStatus::getIsHistory, 1)
-                .list()
-                .stream()
-                .map(PtStatus::getPtStatusId)
-                .collect(Collectors.toCollection(HashSet::new));
     }
 }

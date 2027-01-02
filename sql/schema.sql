@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS `personal_task` (
   `archived_time`  DATETIME     NULL DEFAULT NULL COMMENT '进入历史状态的时间；离开历史状态时清空',
   `sort_order`     INT          NULL DEFAULT NULL COMMENT '列内手动排序值，越小越靠前；NULL表示未手动排序',
   PRIMARY KEY (`pt_id`),
-  KEY `idx_pt_status` (`pt_status_id`)
+  KEY `idx_pt_status` (`pt_status_id`),
+  KEY `idx_pt_deadline` (`deadline_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='个人任务表';
 
 -- ----------------------------------------------------------------------------
@@ -233,3 +234,21 @@ WHERE NOT EXISTS (
   SELECT 1 FROM `prioritys`
   WHERE `priority_id` = 'prio_low' OR `priority_name` = '低'
 );
+
+-- ----------------------------------------------------------------------------
+-- 增量索引：截止提醒扫描按 deadline_time 范围过滤
+-- 新库已在建表语句中包含 idx_pt_deadline，这里为已存在的库幂等补建
+-- ----------------------------------------------------------------------------
+SET @idx_pt_deadline_exists := (
+  SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'personal_task'
+    AND INDEX_NAME = 'idx_pt_deadline'
+);
+SET @ddl_pt_deadline := IF(@idx_pt_deadline_exists = 0,
+  'ALTER TABLE `personal_task` ADD INDEX `idx_pt_deadline` (`deadline_time`)',
+  'SELECT 1');
+PREPARE stmt_pt_deadline FROM @ddl_pt_deadline;
+EXECUTE stmt_pt_deadline;
+DEALLOCATE PREPARE stmt_pt_deadline;
+
